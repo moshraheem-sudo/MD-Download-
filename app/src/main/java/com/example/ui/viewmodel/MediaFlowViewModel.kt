@@ -1,0 +1,456 @@
+package com.example.ui.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.database.AppDatabase
+import com.example.data.model.DownloadStatus
+import com.example.data.model.MediaDownload
+import com.example.data.model.MediaFormatOption
+import com.example.data.model.MediaMetadata
+import com.example.data.model.MediaType
+import com.example.data.repository.DownloadRepository
+import com.example.engine.downloader.DownloadEngine
+import com.example.engine.extractor.MediaExtractor
+import com.example.util.StorageSpaceInfo
+import com.example.util.StorageUtils
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+enum class AppNavScreen {
+    HOME,
+    BROWSER,
+    DOWNLOADS,
+    SETTINGS
+}
+
+data class DetectedMedia(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val title: String,
+    val pageUrl: String,
+    val streamUrl: String,
+    val mimeType: String = "video/mp4",
+    val estimatedSize: Long = 15_000_000L,
+    val detectedAt: Long = System.currentTimeMillis()
+)
+
+class MediaFlowViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val database = AppDatabase.getInstance(application)
+    private val repository = DownloadRepository(database.downloadDao())
+    val downloadEngine = DownloadEngine(application, database.downloadDao())
+
+    // Navigation
+    private val _currentScreen = MutableStateFlow(AppNavScreen.HOME)
+    val currentScreen: StateFlow<AppNavScreen> = _currentScreen.asStateFlow()
+
+    // Browser & Sniffer State
+    private val _browserUrl = MutableStateFlow(com.example.util.BrowserSessionManager.getLastBrowserUrl(application))
+    val browserUrl: StateFlow<String> = _browserUrl.asStateFlow()
+
+    private val _detectedMediaList = MutableStateFlow<List<DetectedMedia>>(emptyList())
+    val detectedMediaList: StateFlow<List<DetectedMedia>> = _detectedMediaList.asStateFlow()
+
+    // URL & Extraction
+    private val _urlInput = MutableStateFlow("")
+    val urlInput: StateFlow<String> = _urlInput.asStateFlow()
+
+    private val _isAnalyzing = MutableStateFlow(false)
+    val isAnalyzing: StateFlow<Boolean> = _isAnalyzing.asStateFlow()
+
+    private val _analysisMetadata = MutableStateFlow<MediaMetadata?>(null)
+    val analysisMetadata: StateFlow<MediaMetadata?> = _analysisMetadata.asStateFlow()
+
+    private val _analysisError = MutableStateFlow<String?>(null)
+    val analysisError: StateFlow<String?> = _analysisError.asStateFlow()
+
+    private val _selectedMediaType = MutableStateFlow(MediaType.VIDEO)
+    val selectedMediaType: StateFlow<MediaType> = _selectedMediaType.asStateFlow()
+
+    private val _selectedFormat = MutableStateFlow<MediaFormatOption?>(null)
+    val selectedFormat: StateFlow<MediaFormatOption?> = _selectedFormat.asStateFlow()
+
+    private val _customFileName = MutableStateFlow("")
+    val customFileName: StateFlow<String> = _customFileName.asStateFlow()
+
+    // Downloads Tab
+    private val _downloadsTab = MutableStateFlow(0) // 0: All, 1: Active, 2: Completed, 3: Failed
+    val downloadsTab: StateFlow<Int> = _downloadsTab.asStateFlow()
+
+    // Library Filter & Search
+    private val _librarySearchQuery = MutableStateFlow("")
+    val librarySearchQuery: StateFlow<String> = _librarySearchQuery.asStateFlow()
+
+    private val _libraryFilter = MutableStateFlow<MediaType?>(null) // null: All, VIDEO, AUDIO
+    val libraryFilter: StateFlow<MediaType?> = _libraryFilter.asStateFlow()
+
+    // Storage Info
+    private val _storageInfo = MutableStateFlow(StorageUtils.getStorageSpaceInfo())
+    val storageInfo: StateFlow<StorageSpaceInfo> = _storageInfo.asStateFlow()
+
+    // Settings
+    private val _selectedLanguage = MutableStateFlow("ar") // "ar", "en"
+    val selectedLanguage: StateFlow<String> = _selectedLanguage.asStateFlow()
+
+    private val _themeMode = MutableStateFlow("dark") // "dark", "light", "system"
+    val themeMode: StateFlow<String> = _themeMode.asStateFlow()
+
+    private val _maxConcurrency = MutableStateFlow(3)
+    val maxConcurrency: StateFlow<Int> = _maxConcurrency.asStateFlow()
+
+    // In-App Media Player
+    private val _activePlayingMedia = MutableStateFlow<MediaDownload?>(null)
+    val activePlayingMedia: StateFlow<MediaDownload?> = _activePlayingMedia.asStateFlow()
+
+    fun playMedia(media: MediaDownload) {
+        _activePlayingMedia.value = media
+    }
+
+    fun stopPlayingMedia() {
+        _activePlayingMedia.value = null
+    }
+
+    // Repository Flows
+    val allDownloads: StateFlow<List<MediaDownload>> = repository.allDownloads
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val activeDownloads: StateFlow<List<MediaDownload>> = repository.activeDownloads
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val completedDownloads: StateFlow<List<MediaDownload>> = repository.completedDownloads
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val failedDownloads: StateFlow<List<MediaDownload>> = repository.failedDownloads
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val activeCount: StateFlow<Int> = repository.activeCount
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val completedCount: StateFlow<Int> = repository.completedCount
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val totalDownloadedBytes: StateFlow<Long> = repository.totalDownloadedBytes
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
+
+    val recentDownloads: StateFlow<List<MediaDownload>> = repository.getRecentDownloads(5)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun navigateTo(screen: AppNavScreen) {
+        _currentScreen.value = screen
+    }
+
+    fun setUrlInput(url: String) {
+        _urlInput.value = url
+    }
+
+    fun setDownloadsTab(index: Int) {
+        _downloadsTab.value = index
+    }
+
+    fun setLibrarySearchQuery(query: String) {
+        _librarySearchQuery.value = query
+    }
+
+    fun setLibraryFilter(filter: MediaType?) {
+        _libraryFilter.value = filter
+    }
+
+    fun setMediaType(type: MediaType) {
+        _selectedMediaType.value = type
+        // Pick first available format of this type or fallback to first available format
+        val meta = _analysisMetadata.value ?: return
+        val matching = meta.formats.firstOrNull { it.mediaType == type } ?: meta.formats.firstOrNull()
+        _selectedFormat.value = matching
+    }
+
+    fun selectFormat(format: MediaFormatOption) {
+        _selectedFormat.value = format
+        _selectedMediaType.value = format.mediaType
+    }
+
+    fun setCustomFileName(name: String) {
+        _customFileName.value = name
+    }
+
+    fun setLanguage(lang: String) {
+        _selectedLanguage.value = lang
+    }
+
+    fun setThemeMode(mode: String) {
+        _themeMode.value = mode
+    }
+
+    fun setMaxConcurrency(count: Int) {
+        _maxConcurrency.value = count
+    }
+
+    fun refreshStorageInfo() {
+        _storageInfo.value = StorageUtils.getStorageSpaceInfo()
+    }
+
+    fun analyzeUrl(rawUrl: String = _urlInput.value) {
+        val cleanUrl = MediaExtractor.sanitizeAndExtractUrl(rawUrl)
+        if (cleanUrl.isBlank()) {
+            _analysisError.value = "Please enter or paste a valid URL"
+            return
+        }
+        _urlInput.value = cleanUrl
+
+        _isAnalyzing.value = true
+        _analysisError.value = null
+        _analysisMetadata.value = null
+
+        viewModelScope.launch {
+            val result = MediaExtractor.extract(cleanUrl)
+            _isAnalyzing.value = false
+            result.onSuccess { meta ->
+                _analysisMetadata.value = meta
+                _customFileName.value = meta.title
+                val defaultFmt = meta.formats.firstOrNull { it.mediaType == MediaType.VIDEO }
+                    ?: meta.formats.firstOrNull()
+                _selectedFormat.value = defaultFmt
+                _selectedMediaType.value = defaultFmt?.mediaType ?: MediaType.VIDEO
+                _currentScreen.value = AppNavScreen.HOME
+            }.onFailure { err ->
+                _analysisError.value = err.localizedMessage ?: "Failed to extract media format"
+            }
+        }
+    }
+
+    fun clearAnalysis() {
+        _analysisMetadata.value = null
+        _analysisError.value = null
+        _urlInput.value = ""
+    }
+
+    fun queueDownload(
+        format: MediaFormatOption? = _selectedFormat.value,
+        title: String = _customFileName.value
+    ) {
+        val meta = _analysisMetadata.value ?: return
+        val fmt = format ?: meta.formats.firstOrNull() ?: return
+        val finalTitle = title.ifBlank { meta.title }
+
+        viewModelScope.launch {
+            val downloadItem = MediaDownload(
+                title = finalTitle,
+                sourceUrl = meta.url,
+                downloadUrl = fmt.streamUrl,
+                mediaType = fmt.mediaType,
+                quality = fmt.resolutionOrQuality,
+                containerFormat = fmt.containerFormat,
+                thumbnailUrl = meta.thumbnailUrl,
+                totalBytes = fmt.estimatedSizeBytes,
+                downloadedBytes = 0L,
+                progressPercent = 0,
+                status = DownloadStatus.QUEUED
+            )
+
+            val newId = repository.insert(downloadItem)
+            downloadEngine.startDownload(newId)
+
+            _analysisMetadata.value = null
+            _urlInput.value = ""
+
+            // Switch to Downloads screen
+            _currentScreen.value = AppNavScreen.DOWNLOADS
+            _downloadsTab.value = 1 // Active tab
+        }
+    }
+
+    fun setBrowserUrl(url: String) {
+        _browserUrl.value = url
+        com.example.util.BrowserSessionManager.saveLastBrowserUrl(getApplication(), url)
+    }
+
+    fun openInBrowser(url: String) {
+        var clean = url.trim()
+        if (!clean.startsWith("http://") && !clean.startsWith("https://")) {
+            clean = "https://$clean"
+        }
+        _browserUrl.value = clean
+        com.example.util.BrowserSessionManager.saveLastBrowserUrl(getApplication(), clean)
+        _currentScreen.value = AppNavScreen.BROWSER
+    }
+
+    fun addDetectedMedia(media: DetectedMedia) {
+        val current = _detectedMediaList.value
+        if (current.none { it.streamUrl == media.streamUrl }) {
+            _detectedMediaList.value = listOf(media) + current
+        }
+    }
+
+    fun clearDetectedMedia() {
+        _detectedMediaList.value = emptyList()
+    }
+
+    fun queueDirectDownload(
+        title: String,
+        sourceUrl: String,
+        streamUrl: String,
+        mediaType: MediaType,
+        quality: String = "HD",
+        containerFormat: String = "mp4",
+        thumbnailUrl: String? = null,
+        estimatedSizeBytes: Long = 15_000_000L
+    ) {
+        viewModelScope.launch {
+            val downloadItem = MediaDownload(
+                title = title.ifBlank { "Media Download" },
+                sourceUrl = sourceUrl,
+                downloadUrl = streamUrl,
+                mediaType = mediaType,
+                quality = quality,
+                containerFormat = containerFormat,
+                thumbnailUrl = thumbnailUrl,
+                totalBytes = estimatedSizeBytes,
+                downloadedBytes = 0L,
+                progressPercent = 0,
+                status = DownloadStatus.QUEUED
+            )
+
+            val newId = repository.insert(downloadItem)
+            downloadEngine.startDownload(newId)
+
+            _currentScreen.value = AppNavScreen.DOWNLOADS
+            _downloadsTab.value = 1 // Active tab
+        }
+    }
+
+    fun extractAndDownloadFromBrowser(
+        pageUrl: String,
+        fallbackTitle: String,
+        formatType: Int // 0 = HD Video, 1 = SD Video, 2 = Audio MP3
+    ) {
+        val preferredQuality = when (formatType) {
+            0 -> "720p"
+            1 -> "480p"
+            else -> "320kbps"
+        }
+        extractAndDownloadFromBrowserWithQuality(
+            pageUrl = pageUrl,
+            fallbackTitle = fallbackTitle,
+            preferredQuality = preferredQuality,
+            isAudio = formatType == 2
+        )
+    }
+
+    fun extractAndDownloadFromBrowserWithQuality(
+        pageUrl: String,
+        fallbackTitle: String,
+        preferredQuality: String,
+        isAudio: Boolean = false
+    ) {
+        viewModelScope.launch {
+            val result = MediaExtractor.extract(pageUrl)
+            val meta = result.getOrNull()
+
+            val digits = Regex("(\\d{3,4})").find(preferredQuality)?.groupValues?.get(1) ?: if (isAudio) "128" else "720"
+
+            if (meta != null && meta.formats.isNotEmpty()) {
+                val chosenFormat = if (isAudio) {
+                    meta.formats.filter { it.mediaType == MediaType.AUDIO }.firstOrNull {
+                        it.resolutionOrQuality.contains(digits, ignoreCase = true) ||
+                            it.label.contains(preferredQuality, ignoreCase = true)
+                    } ?: meta.formats.firstOrNull { it.mediaType == MediaType.AUDIO }
+                        ?: meta.formats.first()
+                } else {
+                    meta.formats.filter { it.mediaType == MediaType.VIDEO }.firstOrNull {
+                        it.resolutionOrQuality.contains(digits, ignoreCase = true) ||
+                            it.label.contains(digits, ignoreCase = true)
+                    } ?: meta.formats.firstOrNull { it.mediaType == MediaType.VIDEO }
+                        ?: meta.formats.first()
+                }
+
+                val downloadItem = MediaDownload(
+                    title = meta.title.ifBlank { fallbackTitle.ifBlank { "Media Download" } },
+                    sourceUrl = pageUrl,
+                    downloadUrl = chosenFormat.streamUrl,
+                    mediaType = if (isAudio) MediaType.AUDIO else chosenFormat.mediaType,
+                    quality = chosenFormat.resolutionOrQuality,
+                    containerFormat = if (isAudio && chosenFormat.containerFormat == "mp4") "mp3" else chosenFormat.containerFormat,
+                    thumbnailUrl = meta.thumbnailUrl,
+                    totalBytes = chosenFormat.estimatedSizeBytes,
+                    downloadedBytes = 0L,
+                    progressPercent = 0,
+                    status = DownloadStatus.QUEUED
+                )
+
+                val newId = repository.insert(downloadItem)
+                downloadEngine.startDownload(newId)
+            } else {
+                val encoded = java.net.URLEncoder.encode(pageUrl, "UTF-8")
+                val fmtParam = when {
+                    isAudio -> "128"
+                    digits in listOf("1080", "720", "480", "360", "240", "144", "120") -> digits
+                    else -> "720"
+                }
+                val qualityLabel = if (isAudio) "Audio MP3 ($preferredQuality)" else "${fmtParam}p MP4"
+                val isYtPage = pageUrl.contains("youtube.com", ignoreCase = true) ||
+                        pageUrl.contains("youtu.be", ignoreCase = true)
+                val fallbackStreamUrl = if (isYtPage) {
+                    "https://savetube.vip/resolve?cdn=cdn401.savetube.vip&key=&type=${if (isAudio) "audio" else "video"}&quality=$fmtParam&url=$encoded"
+                } else {
+                    "https://loader.to/ajax/download.php?format=${if (isAudio) "mp3" else fmtParam}&url=$encoded"
+                }
+                val downloadItem = MediaDownload(
+                    title = fallbackTitle.ifBlank { "Media Download" },
+                    sourceUrl = pageUrl,
+                    downloadUrl = fallbackStreamUrl,
+                    mediaType = if (isAudio) MediaType.AUDIO else MediaType.VIDEO,
+                    quality = qualityLabel,
+                    containerFormat = if (isAudio) "mp3" else "mp4",
+                    thumbnailUrl = null,
+                    totalBytes = if (isAudio) 4_000_000L else 18_000_000L,
+                    downloadedBytes = 0L,
+                    progressPercent = 0,
+                    status = DownloadStatus.QUEUED
+                )
+                val newId = repository.insert(downloadItem)
+                downloadEngine.startDownload(newId)
+            }
+
+            _currentScreen.value = AppNavScreen.DOWNLOADS
+            _downloadsTab.value = 1 // Active tab
+        }
+    }
+
+    fun pauseDownload(id: Long) {
+        downloadEngine.pauseDownload(id)
+    }
+
+    fun resumeDownload(id: Long) {
+        downloadEngine.resumeDownload(id)
+    }
+
+    fun cancelDownload(id: Long) {
+        downloadEngine.cancelDownload(id)
+    }
+
+    fun retryDownload(id: Long) {
+        downloadEngine.retryDownload(id)
+    }
+
+    fun deleteDownload(item: MediaDownload, deleteFile: Boolean = true) {
+        downloadEngine.deleteDownload(item, deleteFile)
+        refreshStorageInfo()
+    }
+
+    fun clearCompleted() {
+        viewModelScope.launch {
+            repository.clearCompleted()
+            refreshStorageInfo()
+        }
+    }
+
+    fun clearAllHistory() {
+        viewModelScope.launch {
+            repository.clearAll()
+            refreshStorageInfo()
+        }
+    }
+}

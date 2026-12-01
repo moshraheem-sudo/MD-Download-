@@ -1,0 +1,146 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.ui.viewmodel.AppNavScreen
+
+@Composable
+fun MediaFlowNavBar(
+    currentScreen: AppNavScreen,
+    activeDownloadsCount: Int,
+    onNavigate: (AppNavScreen) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    NavigationBar(
+        modifier = modifier.windowInsetsPadding(WindowInsets.navigationBars),
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 6.dp
+    ) {
+        // Home
+        NavigationBarItem(
+            selected = currentScreen == AppNavScreen.HOME,
+            onClick = { onNavigate(AppNavScreen.HOME) },
+            icon = {
+                Icon(
+                    imageVector = if (currentScreen == AppNavScreen.HOME) Icons.Filled.Home else Icons.Outlined.Home,
+                    contentDescription = stringResource(R.string.nav_home)
+                )
+            },
+            label = {
+                Text(
+                    text = stringResource(R.string.nav_home),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            modifier = Modifier.testTag("nav_item_home")
+        )
+
+        // Browser (SnapTube style)
+        NavigationBarItem(
+            selected = currentScreen == AppNavScreen.BROWSER,
+            onClick = { onNavigate(AppNavScreen.BROWSER) },
+            icon = {
+                Icon(
+                    imageVector = if (currentScreen == AppNavScreen.BROWSER) Icons.Filled.Language else Icons.Outlined.Language,
+                    contentDescription = stringResource(R.string.nav_browser)
+                )
+            },
+            label = {
+                Text(
+                    text = stringResource(R.string.nav_browser),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            modifier = Modifier.testTag("nav_item_browser")
+        )
+
+        // Downloads
+        NavigationBarItem(
+            selected = currentScreen == AppNavScreen.DOWNLOADS,
+            onClick = { onNavigate(AppNavScreen.DOWNLOADS) },
+            icon = {
+                if (activeDownloadsCount > 0) {
+                    BadgedBox(
+                        badge = {
+                            Badge(
+                                containerColor = MaterialTheme.colorScheme.secondary,
+                                contentColor = MaterialTheme.colorScheme.onSecondary
+                            ) {
+                                Text(activeDownloadsCount.toString(), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = if (currentScreen == AppNavScreen.DOWNLOADS) Icons.Filled.Download else Icons.Outlined.Download,
+                            contentDescription = stringResource(R.string.nav_downloads)
+                        )
+                    }
+                } else {
+                    Icon(
+                        imageVector = if (currentScreen == AppNavScreen.DOWNLOADS) Icons.Filled.Download else Icons.Outlined.Download,
+                        contentDescription = stringResource(R.string.nav_downloads)
+                    )
+                }
+            },
+            label = {
+                Text(
+                    text = stringResource(R.string.nav_downloads),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            modifier = Modifier.testTag("nav_item_downloads")
+        )
+
+        // Settings
+        NavigationBarItem(
+            selected = currentScreen == AppNavScreen.SETTINGS,
+            onClick = { onNavigate(AppNavScreen.SETTINGS) },
+            icon = {
+                Icon(
+                    imageVector = if (currentScreen == AppNavScreen.SETTINGS) Icons.Filled.Settings else Icons.Outlined.Settings,
+                    contentDescription = stringResource(R.string.nav_settings)
+                )
+            },
+            label = {
+                Text(
+                    text = stringResource(R.string.nav_settings),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            modifier = Modifier.testTag("nav_item_settings")
+        )
+    }
+}

@@ -1,0 +1,166 @@
+<resources>
+    <string name="app_name">MD Download</string>
+    <string name="app_tagline">Next-Gen Media Downloader &amp; Stream Manager</string>
+    <string name="developer_credit">Designed and developed by Eng. Mohammed Shaheed Al-A\'ajibi</string>
+    <string name="developer_name">Eng. Mohammed Shaheed Al-A\'ajibi</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_browser">Browser</string>
+    <string name="nav_analyze">Analyze</string>
+    <string name="nav_downloads">Downloads</string>
+    <string name="nav_library">Library</string>
+    <string name="nav_settings">Settings</string>
+    <string name="browser_title">Built-in Browser</string>
+    <string name="browser_subtitle">Browse, detect, and download any video or audio</string>
+    <string name="browser_search_hint">Search or enter web address...</string>
+    <string name="browser_media_detected">Media Detected!</string>
+    <string name="browser_download_btn">Download</string>
+    <string name="browser_download_dialog_title">Download Media</string>
+    <string name="browser_tab_video">Video</string>
+    <string name="browser_tab_audio">Audio</string>
+    <string name="btn_open_in_browser">Open via Browser</string>
+    <string name="browser_sniff_prompt">This link requires opening in the in-app browser to detect and download the stream directly.</string>
+    <string name="browser_login_saved">Login Sessions Saved</string>
+    <string name="browser_login_manage">Accounts &amp; Login Sessions</string>
+    <string name="browser_login_sessions_btn">Save Login</string>
+    <string name="browser_session_saved_badge">Session Saved ✓</string>
+    <string name="browser_session_dialog_title">Save Browser Login States</string>
+    <string name="browser_session_dialog_subtitle">Preserve your accounts, cookies, and login sessions across websites</string>
+    <string name="browser_auto_save_login">Auto-save browser login sessions &amp; cookies</string>
+    <string name="browser_session_not_logged_in">Not saved yet</string>
+    <string name="browser_account_hint">Account Username / Email (for this site)</string>
+    <string name="browser_save_session_btn">Save Login State</string>
+    <string name="browser_logout_btn">Logout</string>
+    <string name="browser_clear_all_sessions">Clear All</string>
+    <string name="toast_session_saved">Browser login state saved successfully</string>
+    <string name="toast_session_cleared">Browser login session cleared</string>
+
+    <!-- Home Screen -->
+    <string name="home_hero_title">Universal Media Downloader</string>
+    <string name="home_hero_subtitle">Download high-definition videos and audios exclusively from YouTube, TikTok, and Instagram with multiple qualities.</string>
+    <string name="url_input_hint">Paste link (YouTube, TikTok, Instagram, direct MP4/MP3)...</string>
+    <string name="btn_paste">Paste</string>
+    <string name="btn_analyze">Analyze Link</string>
+    <string name="stat_active">Active</string>
+    <string name="stat_completed">Completed</string>
+    <string name="stat_total_size">Downloaded</string>
+    <string name="recent_downloads">Recent Activity</string>
+    <string name="no_recent_downloads">No recent downloads yet. Paste a link to get started!</string>
+    <string name="quick_sample_links">Supported Platforms</string>
+    <string name="sample_video_mp4">Direct MP4 Video</string>
+    <string name="sample_audio_mp3">Direct MP3 Audio</string>
+    <string name="sample_webm_video">Direct WebM Video</string>
+    <string name="sample_tiktok">TikTok Video</string>
+    <string name="sample_facebook">Instagram Story / Clip</string>
+    <string name="sample_instagram">Instagram Reel</string>
+    <string name="sample_youtube">YouTube Video</string>
+
+    <!-- Analyze Screen -->
+    <string name="analyze_title">Media Analysis</string>
+    <string name="analyzing_media">Analyzing media metadata...</string>
+    <string name="media_preview">Preview</string>
+    <string name="select_type">Download As</string>
+    <string name="type_video">Video</string>
+    <string name="type_audio">Audio Only</string>
+    <string name="select_quality">Select Quality &amp; Format</string>
+    <string name="est_size">Estimated Size</string>
+    <string name="file_name">File Name</string>
+    <string name="btn_start_download">Start Download</string>
+    <string name="extract_error">Failed to extract media information. Please check the URL.</string>
+    <string name="no_url_entered">Please enter a valid media URL first.</string>
+
+    <!-- Downloads Screen -->
+    <string name="downloads_title">Download Tasks</string>
+    <string name="tab_all">All</string>
+    <string name="tab_active">Active</string>
+    <string name="tab_completed">Completed</string>
+    <string name="tab_failed">Failed</string>
+    <string name="no_downloads">No downloads in this section.</string>
+    <string name="speed_label">Speed</string>
+    <string name="eta_label">ETA</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_delete">Delete</string>
+    <string name="clear_completed">Clear Completed</string>
+
+    <!-- Library Screen -->
+    <string name="library_title">Media Library</string>
+    <string name="search_library_hint">Search downloaded media...</string>
+    <string name="filter_all">All Items</string>
+    <string name="filter_video">Videos</string>
+    <string name="filter_audio">Audio</string>
+    <string name="empty_library">No downloaded files found in library.</string>
+    <string name="action_open">Play / Open</string>
+    <string name="action_share">Share</string>
+    <string name="file_location">Saved to Downloads</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">Settings</string>
+    <string name="section_general">General Preferences</string>
+    <string name="setting_language">App Language</string>
+    <string name="lang_english">English (LTR)</string>
+    <string name="lang_arabic">العربية (RTL)</string>
+    <string name="setting_theme">Theme Mode</string>
+    <string name="theme_system">System</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_light">Light</string>
+    <string name="section_engine">Download Engine</string>
+    <string name="setting_concurrency">Max Concurrent Downloads</string>
+    <string name="setting_default_quality">Default Quality</string>
+    <string name="setting_notifications">Download Notifications</string>
+    <string name="section_storage">Storage &amp; Data</string>
+    <string name="storage_device">Device Storage</string>
+    <string name="storage_free_suffix">free</string>
+    <string name="storage_used_label">Used:</string>
+    <string name="storage_total_label">Total:</string>
+    <string name="tasks_unit">%d tasks</string>
+    <string name="items_unit">%d items</string>
+    <string name="setting_storage_location">Save Directory</string>
+    <string name="storage_default_path">Internal Storage > Downloads</string>
+    <string name="btn_clear_history">Clear Download History</string>
+    <string name="dialog_clear_confirm">Are you sure you want to clear your download history?</string>
+    <string name="section_about">About MediaFlow Pro</string>
+    <string name="app_version">Version 2.4 (Build 2026)</string>
+    <string name="dialog_confirm">Confirm</string>
+    <string name="dialog_cancel">Cancel</string>
+
+    <!-- Statuses -->
+    <string name="status_pending">Pending</string>
+    <string name="status_analyzing">Analyzing</string>
+    <string name="status_queued">Queued</string>
+    <string name="status_downloading">Downloading</string>
+    <string name="status_paused">Paused</string>
+    <string name="status_completed">Completed</string>
+    <string name="status_failed">Failed</string>
+    <string name="status_cancelled">Cancelled</string>
+
+    <!-- Toasts & Messages -->
+    <string name="toast_download_started">Download started</string>
+    <string name="toast_download_completed">Download completed!</string>
+    <string name="toast_download_failed">Download failed: </string>
+    <string name="toast_clipboard_empty">Clipboard is empty or has no URL</string>
+    <string name="toast_pasted_from_clipboard">Pasted from clipboard</string>
+    <string name="toast_history_cleared">Download history cleared</string>
+    <string name="toast_file_deleted">File removed from library</string>
+
+    <!-- Notifications -->
+    <string name="notification_channel_downloading">Active Downloads</string>
+    <string name="notification_channel_completed">Completed Downloads</string>
+    <string name="notification_download_finished_title">Download Complete</string>
+    <string name="notification_download_failed_title">Download Failed</string>
+    <string name="notification_action_open">Open</string>
+    <string name="notification_action_share">Share</string>
+    <string name="share">Share</string>
+
+    <!-- Built-in Media Player -->
+    <string name="player_title">Media Player</string>
+    <string name="player_video">Video Player</string>
+    <string name="player_audio">Audio Player</string>
+    <string name="player_file_not_found">Media file not found on device</string>
+    <string name="player_open_external">Open Externally</string>
+    <string name="player_share_file">Share Media</string>
+    <string name="player_close">Close</string>
+</resources>

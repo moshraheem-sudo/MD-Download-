@@ -1,0 +1,163 @@
+<resources>
+    <string name="app_name">MD Download</string>
+    <string name="app_tagline">الجيل المتقدم لإدارة وتنزيل الوسائط المتدفقة</string>
+    <string name="developer_credit">تصميم وتطوير: المهندس محمد شهيد العاجيبي</string>
+    <string name="developer_name">م. محمد شهيد العاجيبي</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">الرئيسية</string>
+    <string name="nav_browser">المتصفح</string>
+    <string name="nav_analyze">التحليل</string>
+    <string name="nav_downloads">التنزيلات</string>
+    <string name="nav_library">المكتبة</string>
+    <string name="nav_settings">الإعدادات</string>
+    <string name="browser_title">متصفح التطبيق المدمج</string>
+    <string name="browser_subtitle">تصفح واكتشف ونزل أي فيديو أو صوت بسهولة فائقة</string>
+    <string name="browser_search_hint">ابحث أو أدخل عنوان الموقع هنا...</string>
+    <string name="browser_media_detected">تم اكتشاف وسائط قابلة للتنزيل!</string>
+    <string name="browser_download_btn">تنزيل</string>
+    <string name="browser_download_dialog_title">تنزيل الوسائط المكتشفة</string>
+    <string name="browser_tab_video">فيديو</string>
+    <string name="browser_tab_audio">صوت</string>
+    <string name="btn_open_in_browser">فتح عبر المتصفح</string>
+    <string name="browser_sniff_prompt">يتطلب هذا الرابط الفتح في المتصفح المدمج لتجاوز الحماية واكتشاف الفيديو وتنزيله فوراً.</string>
+    <string name="browser_login_saved">حفظ تسجيل الدخول مفعل</string>
+    <string name="browser_login_manage">إدارة الحسابات وحالات تسجيل الدخول</string>
+    <string name="browser_login_sessions_btn">حفظ تسجيل الدخول</string>
+    <string name="browser_session_saved_badge">الجلسة محفوظة ✓</string>
+    <string name="browser_session_dialog_title">حفظ حالات تسجيل الدخول في المتصفح</string>
+    <string name="browser_session_dialog_subtitle">حفظ الحسابات والكوكيز وجلسات الدخول للمواقع التي تفتحها</string>
+    <string name="browser_auto_save_login">حفظ جلسات الدخول والكوكيز تلقائياً</string>
+    <string name="browser_session_not_logged_in">غير محفوظ</string>
+    <string name="browser_account_hint">اسم الحساب أو البريد الإلكتروني للموقع</string>
+    <string name="browser_save_session_btn">حفظ حالة الدخول للموقع</string>
+    <string name="browser_logout_btn">خروج</string>
+    <string name="browser_clear_all_sessions">مسح الكل</string>
+    <string name="toast_session_saved">تم حفظ حالة تسجيل الدخول للموقع بنجاح</string>
+    <string name="toast_session_cleared">تم مسح جلسة تسجيل الدخول</string>
+
+    <!-- Home Screen -->
+    <string name="home_hero_title">محمل الوسائط فائق السرعة</string>
+    <string name="home_hero_subtitle">تنزيل الفيديوهات والصوتيات بأعلى دقة وسرعة حصرياً من يوتيوب، تيك توك، وانستغرام بجودات وصيغ متعددة.</string>
+    <string name="url_input_hint">الصق الرابط (يوتيوب، تيك توك، انستغرام، أو ملف مباشر)...</string>
+    <string name="btn_paste">لصق</string>
+    <string name="btn_analyze">تحليل الرابط</string>
+    <string name="stat_active">نشط</string>
+    <string name="stat_completed">مكتمل</string>
+    <string name="stat_total_size">تم تنزيله</string>
+    <string name="recent_downloads">النشاط الأخير</string>
+    <string name="no_recent_downloads">لا توجد تنزيلات سابقة. الصق رابطاً للبدء!</string>
+    <string name="quick_sample_links">روابط تجريبية سريعة</string>
+    <string name="sample_video_mp4">فيديو MP4 مباشر</string>
+    <string name="sample_audio_mp3">صوت MP3 مباشر</string>
+    <string name="sample_webm_video">بث WebM مباشر</string>
+    <string name="sample_youtube">فيديو يوتيوب</string>
+
+    <!-- Analyze Screen -->
+    <string name="analyze_title">تحليل الوسائط</string>
+    <string name="analyzing_media">جاري فحص وتفحص الوسائط...</string>
+    <string name="media_preview">معاينة</string>
+    <string name="select_type">تنزيل بصيغة</string>
+    <string name="type_video">فيديو</string>
+    <string name="type_audio">صوت فقط</string>
+    <string name="select_quality">اختر الجودة والتنسيق</string>
+    <string name="est_size">الحجم التقديري</string>
+    <string name="file_name">اسم الملف</string>
+    <string name="btn_start_download">بدء التنزيل</string>
+    <string name="extract_error">تعذر استخراج بيانات الوسائط. يرجى التحقق من صحة الرابط.</string>
+    <string name="no_url_entered">يرجى إدخال رابط وسائط صالح أولاً.</string>
+
+    <!-- Downloads Screen -->
+    <string name="downloads_title">مهام التنزيل</string>
+    <string name="tab_all">الكل</string>
+    <string name="tab_active">النشطة</string>
+    <string name="tab_completed">المكتملة</string>
+    <string name="tab_failed">المتعثرة</string>
+    <string name="no_downloads">لا توجد تنزيلات في هذا القسم.</string>
+    <string name="speed_label">السرعة</string>
+    <string name="eta_label">الوقت المتبقي</string>
+    <string name="action_pause">إيقاف مؤقت</string>
+    <string name="action_resume">استئناف</string>
+    <string name="action_cancel">إلغاء</string>
+    <string name="action_retry">إعادة المحاولة</string>
+    <string name="action_delete">حذف</string>
+    <string name="clear_completed">مسح المكتملة</string>
+
+    <!-- Library Screen -->
+    <string name="library_title">مكتبة الوسائط</string>
+    <string name="search_library_hint">بحث في الملفات المنزلة...</string>
+    <string name="filter_all">جميع العناصر</string>
+    <string name="filter_video">الفيديوهات</string>
+    <string name="filter_audio">الملفات الصوتية</string>
+    <string name="empty_library">لم يتم العثور على ملفات منزلة في المكتبة.</string>
+    <string name="action_open">تشغيل / فتح</string>
+    <string name="action_share">مشاركة</string>
+    <string name="file_location">محفوظ في مجلد التنزيلات</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">الإعدادات</string>
+    <string name="section_general">التفضيلات العامة</string>
+    <string name="setting_language">لغة التطبيق</string>
+    <string name="lang_english">English (الإنجليزية)</string>
+    <string name="lang_arabic">العربية (Arabic)</string>
+    <string name="setting_theme">مظهر التطبيق</string>
+    <string name="theme_system">تلقائي</string>
+    <string name="theme_dark">داكن</string>
+    <string name="theme_light">فاتح</string>
+    <string name="section_engine">محرك التنزيل</string>
+    <string name="setting_concurrency">الحد الأقصى للتنزيلات المتزامنة</string>
+    <string name="setting_default_quality">الجودة الافتراضية</string>
+    <string name="setting_notifications">إشعارات التنزيل</string>
+    <string name="section_storage">التخزين والبيانات</string>
+    <string name="storage_device">سعة ذاكرة الجهاز</string>
+    <string name="storage_free_suffix">متاح</string>
+    <string name="storage_used_label">المستخدم:</string>
+    <string name="storage_total_label">الإجمالي:</string>
+    <string name="tasks_unit">%d مهام</string>
+    <string name="items_unit">%d عنصر</string>
+    <string name="setting_storage_location">موقع الحفظ</string>
+    <string name="storage_default_path">الذاكرة الداخلية > التنزيلات (Downloads)</string>
+    <string name="btn_clear_history">مسح سجل التنزيلات</string>
+    <string name="dialog_clear_confirm">هل أنت متأكد من رغبتك في مسح سجل التنزيلات بالكامل؟</string>
+    <string name="section_about">عن MediaFlow Pro</string>
+    <string name="app_version">الإصدار 2.4 (بناء 2026)</string>
+    <string name="dialog_confirm">تأكيد</string>
+    <string name="dialog_cancel">إلغاء</string>
+
+    <!-- Statuses -->
+    <string name="status_pending">قيد الانتظار</string>
+    <string name="status_analyzing">جاري التحليل</string>
+    <string name="status_queued">في قائمة الانتظار</string>
+    <string name="status_downloading">جاري التنزيل</string>
+    <string name="status_paused">متوقف مؤقتاً</string>
+    <string name="status_completed">مكتمل</string>
+    <string name="status_failed">فشل التنزيل</string>
+    <string name="status_cancelled">ملغى</string>
+
+    <!-- Toasts & Notifications -->
+    <string name="toast_download_started">بدأ التنزيل</string>
+    <string name="toast_download_completed">اكتمل التنزيل بنجاح!</string>
+    <string name="toast_download_failed">فشل التنزيل: </string>
+    <string name="toast_clipboard_empty">الحافظة فارغة أو لا تحتوي على رابط</string>
+    <string name="toast_pasted_from_clipboard">تم لصق الرابط من الحافظة</string>
+    <string name="toast_history_cleared">تم مسح سجل التنزيلات</string>
+    <string name="toast_file_deleted">تمت إزالة الملف من المكتبة</string>
+
+    <!-- Notifications -->
+    <string name="notification_channel_downloading">التنزيلات الجارية</string>
+    <string name="notification_channel_completed">التنزيلات المكتملة</string>
+    <string name="notification_download_finished_title">اكتمل التنزيل بنجاح</string>
+    <string name="notification_download_failed_title">تعذر إكمال التنزيل</string>
+    <string name="notification_action_open">فتح</string>
+    <string name="notification_action_share">مشاركة</string>
+    <string name="share">مشاركة</string>
+
+    <!-- Built-in Media Player -->
+    <string name="player_title">مشغل الوسائط</string>
+    <string name="player_video">مشغل الفيديو</string>
+    <string name="player_audio">مشغل الصوتيات</string>
+    <string name="player_file_not_found">لم يتم العثور على الملف في الجهاز</string>
+    <string name="player_open_external">فتح عبر تطبيق خارجي</string>
+    <string name="player_share_file">مشاركة الملف</string>
+    <string name="player_close">إغلاق</string>
+</resources>
