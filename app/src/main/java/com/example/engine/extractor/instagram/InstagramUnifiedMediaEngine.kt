@@ -391,6 +391,23 @@ object InstagramUnifiedMediaEngine {
             }
         }
 
+        // Strategy 3: Direct Instagram OpenGraph crawler fetch (extracts public photo/video posts when embed/captioned hides media)
+        if (formats.isEmpty()) {
+            val directUrls = listOf(
+                "https://www.instagram.com/p/$code/",
+                "https://www.instagram.com/reel/$code/"
+            )
+            val crawlerUas = listOf(DISCORD_BOT_UA, "facebookexternalhit/1.1")
+            outer@ for (ua in crawlerUas) {
+                for (ep in directUrls) {
+                    val html = fetchHtml(cookieFreeClient, ep, ua)
+                    if (parseEmbedHtml(html, formats, { title = it }, { if (thumbUrl == null) thumbUrl = it })) {
+                        break@outer
+                    }
+                }
+            }
+        }
+
         if (formats.isEmpty()) {
             val mirrors = listOf(
                 "https://ddinstagram.com/reel/$code",
@@ -441,13 +458,20 @@ object InstagramUnifiedMediaEngine {
 
         val ogTitle = Regex("""<meta\s+(?:property|name)=["']og:title["']\s+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
             .find(normalized)?.groupValues?.getOrNull(1)
-        if (!ogTitle.isNullOrBlank() && !ogTitle.contains("Instagram", true)) {
-            onTitle(FacebookDashAndMetadataParser.decodeHtmlEntities(ogTitle).take(80))
+            ?: Regex("""<meta\s+content=["']([^"']+)["']\s+(?:property|name)=["']og:title["']""", RegexOption.IGNORE_CASE)
+                .find(normalized)?.groupValues?.getOrNull(1)
+        if (!ogTitle.isNullOrBlank()) {
+            val decodedTitle = FacebookDashAndMetadataParser.decodeHtmlEntities(ogTitle).trim()
+            if (!decodedTitle.equals("Instagram", ignoreCase = true) && decodedTitle.isNotBlank()) {
+                onTitle(decodedTitle.take(80))
+            }
         }
 
         val thumb = FacebookDashAndMetadataParser.cleanEscapedUrl(
             Regex(""""display_url"\s*:\s*"(https?:?[^"\s]+)"""").find(normalized)?.groupValues?.getOrNull(1)
                 ?: Regex("""<meta\s+(?:property|name)=["']og:image["']\s+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+                    .find(normalized)?.groupValues?.getOrNull(1)
+                ?: Regex("""<meta\s+content=["']([^"']+)["']\s+(?:property|name)=["']og:image["']""", RegexOption.IGNORE_CASE)
                     .find(normalized)?.groupValues?.getOrNull(1)
         )
         if (!thumb.isNullOrBlank() && thumb.startsWith("http", true)) {

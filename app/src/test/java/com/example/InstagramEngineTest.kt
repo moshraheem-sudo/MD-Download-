@@ -53,4 +53,15 @@ class InstagramEngineTest {
         assertTrue(meta.formats.none { it.streamUrl.contains("loader.to", true) })
         assertTrue(meta.formats.none { it.streamUrl.contains("affadaffa.com", true) })
     }
+
+    @Test
+    fun testLiveInstagramPhotoPostDgNXdkNCEkA() = runBlocking {
+        val result = MediaExtractor.extract("https://www.instagram.com/p/DgNXdkNCEkA/?lqvp=MTlndW84OTF5OXljcg==")
+        assertTrue("Expected photo post extraction success, got: ${result.exceptionOrNull()?.message}", result.isSuccess)
+        val meta = result.getOrNull()!!
+        val photo = meta.formats.firstOrNull { it.mediaType == MediaType.IMAGE }
+        assertNotNull("Expected IMAGE format for photo post", photo)
+        assertTrue("Photo URL must be valid CDN URL", InstagramUnifiedMediaEngine.isValidMediaCdnUrl(photo!!.streamUrl))
+        assertFalse("Photo URL must not contain &amp;", photo.streamUrl.contains("&amp;"))
+    }
 }
