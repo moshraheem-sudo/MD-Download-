@@ -539,7 +539,7 @@ fun DownloadTaskCard(
                     )
 
                     Row {
-                        // Play button using in-app built-in Media Player
+                        // Play / View button using in-app built-in Media Player & Image Viewer
                         IconButton(
                             onClick = onPlay,
                             modifier = Modifier
@@ -547,8 +547,8 @@ fun DownloadTaskCard(
                                 .testTag("play_btn_${item.id}")
                         ) {
                             Icon(
-                                imageVector = Icons.Default.PlayArrow,
-                                contentDescription = "Play",
+                                imageVector = if (item.mediaType == MediaType.IMAGE) Icons.Default.Image else Icons.Default.PlayArrow,
+                                contentDescription = if (item.mediaType == MediaType.IMAGE) "عرض الصورة" else "Play",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
                             )
