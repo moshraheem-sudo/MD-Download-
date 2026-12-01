@@ -442,7 +442,12 @@ class DownloadEngine(
             }
 
             // Verify file integrity & playability before marking COMPLETED
-            if (!MediaMuxerHelper.verifyMediaFilePlayable(targetFile, currentItem.mediaType == MediaType.AUDIO)) {
+            if (!MediaMuxerHelper.verifyMediaFilePlayable(
+                    file = targetFile,
+                    isAudio = currentItem.mediaType == MediaType.AUDIO,
+                    isImage = currentItem.mediaType == MediaType.IMAGE
+                )
+            ) {
                 targetFile.delete()
                 throw IllegalStateException("Downloaded media file is corrupted or unplayable.")
             }
@@ -470,7 +475,8 @@ class DownloadEngine(
                 downloadId = downloadId,
                 title = safeTitle,
                 file = targetFile,
-                mediaTypeIsAudio = currentItem.mediaType == com.example.data.model.MediaType.AUDIO
+                mediaTypeIsAudio = currentItem.mediaType == com.example.data.model.MediaType.AUDIO,
+                mediaTypeIsImage = currentItem.mediaType == com.example.data.model.MediaType.IMAGE
             )
 
         } catch (e: CancellationException) {
@@ -927,20 +933,31 @@ class DownloadEngine(
     private fun publishToMediaStore(sourceFile: File, title: String, ext: String): Uri? {
         return try {
             val isAudio = ext.equals("mp3", true) || ext.equals("m4a", true) || ext.equals("wav", true)
-            val mimeType = if (isAudio) "audio/$ext" else "video/$ext"
+            val isImage = ext.equals("jpg", true) || ext.equals("jpeg", true) || ext.equals("png", true) || ext.equals("webp", true)
+            val mimeType = when {
+                isImage -> if (ext.equals("png", true)) "image/png" else if (ext.equals("webp", true)) "image/webp" else "image/jpeg"
+                isAudio -> "audio/$ext"
+                else -> "video/$ext"
+            }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val collection = if (isAudio) {
-                    MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                } else {
-                    MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                val collection = when {
+                    isImage -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                    isAudio -> MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                    else -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                }
+
+                val relPath = when {
+                    isImage -> "Pictures/IRQ Download"
+                    isAudio -> "Music/MediaFlowPro"
+                    else -> "Movies/MediaFlowPro"
                 }
 
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, sourceFile.name)
                     put(MediaStore.MediaColumns.TITLE, title)
                     put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, if (isAudio) "Music/MediaFlowPro" else "Movies/MediaFlowPro")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
 

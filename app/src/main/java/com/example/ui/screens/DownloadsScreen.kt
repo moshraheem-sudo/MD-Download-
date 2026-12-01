@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -86,6 +89,7 @@ fun DownloadsScreen(
     val activeDownloads by viewModel.activeDownloads.collectAsState()
     val completedDownloads by viewModel.completedDownloads.collectAsState()
     val failedDownloads by viewModel.failedDownloads.collectAsState()
+    val selectedMediaFilter by viewModel.libraryFilter.collectAsState()
 
     val tabs = listOf(
         stringResource(R.string.tab_all) to allDownloads.size,
@@ -94,10 +98,15 @@ fun DownloadsScreen(
     )
 
     val safeTab = currentTab.coerceIn(0, tabs.lastIndex)
-    val currentList = when (safeTab) {
+    val statusFilteredList = when (safeTab) {
         1 -> activeDownloads
         2 -> failedDownloads
         else -> allDownloads
+    }
+    val currentList = if (selectedMediaFilter == null) {
+        statusFilteredList
+    } else {
+        statusFilteredList.filter { it.mediaType == selectedMediaFilter }
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -175,6 +184,46 @@ fun DownloadsScreen(
                         }
                     },
                     modifier = Modifier.testTag("downloads_tab_$index")
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Media Type Filter Chips (All / Videos / Photos / Audio) for clear categorization & full history
+        val videoCount = statusFilteredList.count { it.mediaType == MediaType.VIDEO }
+        val imageCount = statusFilteredList.count { it.mediaType == MediaType.IMAGE }
+        val audioCount = statusFilteredList.count { it.mediaType == MediaType.AUDIO }
+        val mediaFilters = listOf(
+            Triple(null, "${stringResource(R.string.filter_all)} (${statusFilteredList.size})", Icons.Default.Download),
+            Triple(MediaType.VIDEO, "${stringResource(R.string.filter_video)} ($videoCount)", Icons.Default.Videocam),
+            Triple(MediaType.IMAGE, "${stringResource(R.string.filter_image)} ($imageCount)", Icons.Default.Image),
+            Triple(MediaType.AUDIO, "${stringResource(R.string.filter_audio)} ($audioCount)", Icons.Default.MusicNote)
+        )
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(mediaFilters) { (typeFilter, label, icon) ->
+                FilterChip(
+                    selected = selectedMediaFilter == typeFilter,
+                    onClick = { viewModel.setLibraryFilter(typeFilter) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 )
             }
         }
@@ -266,12 +315,20 @@ fun DownloadTaskCard(
                         .size(36.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(
-                            if (item.mediaType == MediaType.VIDEO) Color(0xFF1E3A8A) else Color(0xFF581C87)
+                            when (item.mediaType) {
+                                MediaType.VIDEO -> Color(0xFF1E3A8A)
+                                MediaType.IMAGE -> Color(0xFF0F766E)
+                                MediaType.AUDIO -> Color(0xFF581C87)
+                            }
                         ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (item.mediaType == MediaType.VIDEO) Icons.Default.Videocam else Icons.Default.MusicNote,
+                        imageVector = when (item.mediaType) {
+                            MediaType.VIDEO -> Icons.Default.Videocam
+                            MediaType.IMAGE -> Icons.Default.Image
+                            MediaType.AUDIO -> Icons.Default.MusicNote
+                        },
                         contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier.size(18.dp)
@@ -332,6 +389,13 @@ fun DownloadTaskCard(
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
+
+                        Text(
+                            text = FormatUtils.formatDate(item.completedAt ?: item.createdAt),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
                     }
                 }
             }

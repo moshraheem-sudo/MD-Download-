@@ -86,9 +86,10 @@
     <!-- Library Screen -->
     <string name="library_title">مكتبة الوسائط</string>
     <string name="search_library_hint">بحث في الملفات المنزلة...</string>
-    <string name="filter_all">جميع العناصر</string>
-    <string name="filter_video">الفيديوهات</string>
-    <string name="filter_audio">الملفات الصوتية</string>
+    <string name="filter_all">الكل</string>
+    <string name="filter_video">فيديوهات</string>
+    <string name="filter_image">صور</string>
+    <string name="filter_audio">صوتيات</string>
     <string name="empty_library">لم يتم العثور على ملفات منزلة في المكتبة.</string>
     <string name="action_open">تشغيل / فتح</string>
     <string name="action_share">مشاركة</string>

@@ -254,13 +254,38 @@ object MediaExtractor {
                             val hdPlayUrl = normalizeTikWmUrl(data.optString("hdplay"))
                             val wmPlayUrl = normalizeTikWmUrl(data.optString("wmplay"))
                             val musicUrl = normalizeTikWmUrl(data.optString("music"))
+                            val imagesArray = data.optJSONArray("images")
+                            val hasPhotoSlides = imagesArray != null && imagesArray.length() > 0
 
                             val formatsList = mutableListOf<MediaFormatOption>()
 
-                            // HD 1080p No-Watermark MP4
+                            // TikTok Photo Mode / Slideshow images (avoid dark/blank video fallback)
+                            if (hasPhotoSlides && imagesArray != null) {
+                                for (imgIdx in 0 until imagesArray.length()) {
+                                    val rawImg = imagesArray.optString(imgIdx)
+                                    val imgUrl = normalizeTikWmUrl(rawImg)
+                                    if (imgUrl.startsWith("http", true)) {
+                                        formatsList.add(
+                                            MediaFormatOption(
+                                                formatId = "tt_img_$imgIdx",
+                                                mediaType = MediaType.IMAGE,
+                                                label = "Photo ${imgIdx + 1} (HD JPG)",
+                                                resolutionOrQuality = "Original Photo",
+                                                containerFormat = "jpg",
+                                                estimatedSizeBytes = 1_500_000L,
+                                                streamUrl = imgUrl,
+                                                hasAudio = false,
+                                                hasVideo = false
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+
+                            // HD 1080p No-Watermark MP4 (only when not a photo-only slideshow)
                             val bestStream = hdPlayUrl.ifBlank { playUrl }.ifBlank { wmPlayUrl }
                             val sdStream = playUrl.ifBlank { hdPlayUrl }.ifBlank { wmPlayUrl }
-                            if (bestStream.isNotBlank()) {
+                            if (!hasPhotoSlides && bestStream.isNotBlank()) {
                                 formatsList.add(
                                     MediaFormatOption(
                                         formatId = "tt_1080p",
@@ -886,7 +911,7 @@ object MediaExtractor {
                                         }
                                     }
 
-                                    // Check carousel_media if it's a multi-slide post
+                                    // Check carousel_media if it's a multi-slide post (videos & photos)
                                     val carousel = item.optJSONArray("carousel_media")
                                     if (formats.isEmpty() && carousel != null && carousel.length() > 0) {
                                         for (cIdx in 0 until carousel.length()) {
@@ -906,6 +931,24 @@ object MediaExtractor {
                                                             streamUrl = vUrl,
                                                             hasAudio = true,
                                                             hasVideo = true
+                                                        )
+                                                    )
+                                                }
+                                            } else {
+                                                val cImgs = slide.optJSONObject("image_versions2")?.optJSONArray("candidates")
+                                                val imgUrl = cImgs?.optJSONObject(0)?.optString("url").orEmpty()
+                                                if (imgUrl.startsWith("http", true)) {
+                                                    formats.add(
+                                                        MediaFormatOption(
+                                                            formatId = "ig_carousel_img_$cIdx",
+                                                            mediaType = MediaType.IMAGE,
+                                                            label = "Slide ${cIdx + 1} Photo (HD JPG)",
+                                                            resolutionOrQuality = "Original Photo",
+                                                            containerFormat = "jpg",
+                                                            estimatedSizeBytes = 1_800_000L,
+                                                            streamUrl = imgUrl,
+                                                            hasAudio = false,
+                                                            hasVideo = false
                                                         )
                                                     )
                                                 }
@@ -1228,13 +1271,40 @@ object MediaExtractor {
                                 )
                             )
                         }
+                    }
 
+                    // Also extract X/Twitter Photos when present
+                    val photosArray = mediaObj?.optJSONArray("photos")
+                    if (photosArray != null && photosArray.length() > 0) {
+                        for (pi in 0 until photosArray.length()) {
+                            val pObj = photosArray.optJSONObject(pi) ?: continue
+                            val pUrl = pObj.optString("url")
+                            if (pUrl.startsWith("http", true)) {
+                                if (thumbUrl.isNullOrBlank()) thumbUrl = pUrl
+                                formatsList.add(
+                                    MediaFormatOption(
+                                        formatId = "tw_photo_$pi",
+                                        mediaType = MediaType.IMAGE,
+                                        label = "Photo ${pi + 1} (HD JPG)",
+                                        resolutionOrQuality = "Original Photo",
+                                        containerFormat = "jpg",
+                                        estimatedSizeBytes = 1_500_000L,
+                                        streamUrl = pUrl,
+                                        hasAudio = false,
+                                        hasVideo = false
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    if (formatsList.isNotEmpty()) {
                         return Result.success(
                             MediaMetadata(
                                 url = url,
                                 title = text.take(60),
                                 author = author,
-                                durationSeconds = duration,
+                                durationSeconds = 30L,
                                 thumbnailUrl = thumbUrl,
                                 formats = formatsList
                             )

@@ -274,7 +274,28 @@ object FacebookMediaExtractionEngine {
             dashVideoTracks = dashVideoTracks.distinctBy { it.url }.sortedByDescending { it.height },
             dashAudioTracks = dashAudioTracks.distinctBy { it.url }.sortedByDescending { it.bandwidth },
             durationSeconds = bestDuration
-        )
+        ).toMutableList()
+
+        // Photo Post fallback layer: if no video stream was found, offer high-res Facebook photo (JPG)
+        val thumbCandidate = bestThumbnail
+        if (formats.isEmpty() && !thumbCandidate.isNullOrBlank() &&
+            thumbCandidate.startsWith("http", true) &&
+            (thumbCandidate.contains("scontent", true) || thumbCandidate.contains("fbcdn.net", true))
+        ) {
+            formats.add(
+                MediaFormatOption(
+                    formatId = "fb_photo_hd",
+                    mediaType = MediaType.IMAGE,
+                    label = "High Resolution Photo (JPG)",
+                    resolutionOrQuality = "Original Photo",
+                    containerFormat = "jpg",
+                    estimatedSizeBytes = 1_800_000L,
+                    streamUrl = thumbCandidate,
+                    hasAudio = false,
+                    hasVideo = false
+                )
+            )
+        }
 
         if (formats.isEmpty()) {
             val errorType = if (hadNetworkError && lastHtml.isBlank()) {

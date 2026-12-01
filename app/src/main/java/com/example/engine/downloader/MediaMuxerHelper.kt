@@ -106,10 +106,10 @@ object MediaMuxerHelper {
 
     /**
      * Verifies that the downloaded file is non-empty, not an HTML error page,
-     * has valid media container headers, and is playable via MediaMetadataRetriever when available.
+     * has valid media container headers, and is playable/valid before marking COMPLETED.
      */
-    fun verifyMediaFilePlayable(file: File, isAudio: Boolean): Boolean {
-        if (!file.exists() || file.length() < 1024L) return false
+    fun verifyMediaFilePlayable(file: File, isAudio: Boolean, isImage: Boolean = false): Boolean {
+        if (!file.exists() || file.length() < 512L) return false
 
         // 1. Header check (reject HTML/JSON error responses saved as media)
         val header = ByteArray(64)
@@ -121,6 +121,10 @@ object MediaMuxerHelper {
         val headerText = String(header, 0, readCount, Charsets.UTF_8).trimStart().lowercase()
         if (headerText.startsWith("<!doctype") || headerText.startsWith("<html") || headerText.startsWith("{")) {
             return false
+        }
+
+        if (isImage) {
+            return isValidImageHeader(header, readCount)
         }
 
         // 2. MediaMetadataRetriever check on Android runtime
@@ -155,6 +159,21 @@ object MediaMuxerHelper {
             header[5] == 't'.code.toByte() &&
             header[6] == 'y'.code.toByte() &&
             header[7] == 'p'.code.toByte()
+    }
+
+    fun isValidImageHeader(header: ByteArray, length: Int): Boolean {
+        if (length < 12) return false
+        // JPEG: FF D8 FF
+        if (header[0] == 0xFF.toByte() && header[1] == 0xD8.toByte() && header[2] == 0xFF.toByte()) return true
+        // PNG: 89 50 4E 47
+        if (header[0] == 0x89.toByte() && header[1] == 0x50.toByte() && header[2] == 0x4E.toByte() && header[3] == 0x47.toByte()) return true
+        // WebP: RIFF....WEBP
+        if (header[0] == 'R'.code.toByte() && header[1] == 'I'.code.toByte() && header[2] == 'F'.code.toByte() && header[3] == 'F'.code.toByte() &&
+            header[8] == 'W'.code.toByte() && header[9] == 'E'.code.toByte() && header[10] == 'B'.code.toByte() && header[11] == 'P'.code.toByte()
+        ) return true
+        // GIF: GIF87a / GIF89a
+        if (header[0] == 'G'.code.toByte() && header[1] == 'I'.code.toByte() && header[2] == 'F'.code.toByte()) return true
+        return false
     }
 
     fun hasValidContainerSignature(header: ByteArray, length: Int): Boolean {

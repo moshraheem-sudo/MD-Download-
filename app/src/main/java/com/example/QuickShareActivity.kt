@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -332,7 +333,8 @@ private fun QuickShareSheetContent(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         val audioFormats = meta.formats.filter { it.mediaType == MediaType.AUDIO }
-                        val videoFormats = meta.formats.filter { it.mediaType != MediaType.AUDIO }
+                        val photoFormats = meta.formats.filter { it.mediaType == MediaType.IMAGE }
+                        val videoFormats = meta.formats.filter { it.mediaType == MediaType.VIDEO }
 
                         LazyColumn(
                             modifier = Modifier
@@ -340,6 +342,23 @@ private fun QuickShareSheetContent(
                                 .heightIn(max = 310.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            if (photoFormats.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        text = stringResource(R.string.filter_image),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(vertical = 4.dp)
+                                    )
+                                }
+                                items(photoFormats) { fmt ->
+                                    QuickShareFormatRow(
+                                        format = fmt,
+                                        selected = selectedFormat?.formatId == fmt.formatId,
+                                        onSelect = { selectedFormat = fmt }
+                                    )
+                                }
+                            }
                             if (audioFormats.isNotEmpty()) {
                                 item {
                                     Text(
@@ -428,7 +447,11 @@ private fun QuickShareFormatRow(
         ) {
             RadioButton(selected = selected, onClick = onSelect)
             Icon(
-                imageVector = if (format.mediaType == MediaType.AUDIO) Icons.Default.Audiotrack else Icons.Default.Videocam,
+                imageVector = when (format.mediaType) {
+                    MediaType.AUDIO -> Icons.Default.Audiotrack
+                    MediaType.IMAGE -> Icons.Default.Image
+                    MediaType.VIDEO -> Icons.Default.Videocam
+                },
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp)

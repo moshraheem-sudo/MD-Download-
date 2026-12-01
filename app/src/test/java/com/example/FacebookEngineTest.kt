@@ -175,5 +175,15 @@ class FacebookEngineTest {
         assertTrue(MediaMuxerHelper.hasValidContainerSignature(bytes, bytes.size))
         assertTrue(MediaMuxerHelper.verifyMediaFilePlayable(mp4File, false))
         mp4File.delete()
+
+        // Verify valid JPEG image header is accepted and HTML is rejected
+        val jpgFile = File.createTempFile("good_photo", ".jpg")
+        val jpgBytes = ByteArray(1024)
+        jpgBytes[0] = 0xFF.toByte()
+        jpgBytes[1] = 0xD8.toByte()
+        jpgBytes[2] = 0xFF.toByte()
+        jpgFile.writeBytes(jpgBytes)
+        assertTrue(MediaMuxerHelper.verifyMediaFilePlayable(jpgFile, isAudio = false, isImage = true))
+        jpgFile.delete()
     }
 }

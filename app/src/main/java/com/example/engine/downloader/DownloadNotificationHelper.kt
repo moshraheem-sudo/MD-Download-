@@ -120,7 +120,8 @@ class DownloadNotificationHelper(private val context: Context) {
         downloadId: Long,
         title: String,
         file: File,
-        mediaTypeIsAudio: Boolean
+        mediaTypeIsAudio: Boolean,
+        mediaTypeIsImage: Boolean = false
     ) {
         try {
             // Dismiss ongoing download notification first
@@ -128,7 +129,11 @@ class DownloadNotificationHelper(private val context: Context) {
 
             if (!notificationManager.areNotificationsEnabled()) return
 
-            val mimeType = if (mediaTypeIsAudio) "audio/*" else "video/*"
+            val mimeType = when {
+                mediaTypeIsImage -> "image/*"
+                mediaTypeIsAudio -> "audio/*"
+                else -> "video/*"
+            }
             val fileUri: Uri = try {
                 FileProvider.getUriForFile(
                     context,

@@ -91,6 +91,7 @@
     <string name="search_library_hint">Search downloaded media...</string>
     <string name="filter_all">All Items</string>
     <string name="filter_video">Videos</string>
+    <string name="filter_image">Photos</string>
     <string name="filter_audio">Audio</string>
     <string name="empty_library">No downloaded files found in library.</string>
     <string name="action_open">Play / Open</string>
