@@ -67,4 +67,66 @@ class DailymotionEngineTest {
             resp.close()
         }
     }
+
+    @Test
+    fun testLiveDailymotionVerticalVideoXc1b3d2HlsManifestAndSegments() = runBlocking {
+        val dmUrl = "https://www.dailymotion.com/video/xc1b3d2"
+        val res = MediaExtractor.extract(dmUrl)
+        assertTrue("Expected xc1b3d2 extraction success, got ${res.exceptionOrNull()}", res.isSuccess)
+        val meta = res.getOrNull()!!
+        val videoFormats = meta.formats.filter { it.mediaType == MediaType.VIDEO }
+        if (videoFormats.none { it.formatId == "dm_hls_720p" }) {
+            val autoUrl = videoFormats.first().streamUrl
+            val diagClient = OkHttpClient.Builder()
+                .protocols(listOf(Protocol.HTTP_1_1, Protocol.HTTP_2))
+                .cookieJar(com.example.util.BrowserSessionManager.persistentCookieJar)
+                .build()
+            val diagResp = diagClient.newCall(
+                Request.Builder()
+                    .url(autoUrl)
+                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+                    .header("Referer", "https://www.dailymotion.com/")
+                    .header("Origin", "https://www.dailymotion.com")
+                    .build()
+            ).execute()
+            val diagCode = diagResp.code
+            val diagBody = diagResp.body?.string().orEmpty().take(400)
+            diagResp.close()
+            org.junit.Assert.fail("dm_auto fallback! HTTP=$diagCode, body=$diagBody, formats=$videoFormats")
+        }
+        val v720 = videoFormats.first { it.formatId == "dm_hls_720p" }
+        assertFalse("Variant URL must not contain #cell fragment", v720.streamUrl.contains("#"))
+
+        val client = OkHttpClient.Builder()
+            .protocols(listOf(Protocol.HTTP_1_1))
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .build()
+        val m3u8Req = Request.Builder()
+            .url(v720.streamUrl)
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+            .header("Referer", "https://www.dailymotion.com/")
+            .header("Origin", "https://www.dailymotion.com")
+            .build()
+        val m3u8Resp = client.newCall(m3u8Req).execute()
+        assertTrue("Variant m3u8 should return 200, got ${m3u8Resp.code}", m3u8Resp.isSuccessful)
+        val m3u8Body = m3u8Resp.body?.string().orEmpty()
+        m3u8Resp.close()
+        assertTrue("Variant m3u8 must contain #EXTM3U", m3u8Body.contains("#EXTM3U"))
+
+        val basePrefix = v720.streamUrl.substringBeforeLast("/")
+        val initUri = Regex("""#EXT-X-MAP:URI=["']([^"']+)["']""").find(m3u8Body)?.groupValues?.getOrNull(1)
+        assertNotNull("Expected #EXT-X-MAP init segment", initUri)
+        val initResp = client.newCall(
+            Request.Builder()
+                .url("$basePrefix/$initUri")
+                .header("Referer", "https://www.dailymotion.com/")
+                .header("Origin", "https://www.dailymotion.com")
+                .build()
+        ).execute()
+        assertTrue("init.mp4 should return 200, got ${initResp.code}", initResp.isSuccessful)
+        val initBytes = initResp.body?.bytes() ?: ByteArray(0)
+        initResp.close()
+        assertTrue("init.mp4 must have ftyp header", initBytes.size > 16 && String(initBytes, 4, 4) == "ftyp")
+    }
 }

@@ -48,7 +48,7 @@ class DownloadEngine(
     private val notificationHelper = DownloadNotificationHelper(context)
 
     private val httpClient = OkHttpClient.Builder()
-        .protocols(listOf(Protocol.HTTP_1_1))
+        .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
         .connectionPool(ConnectionPool(5, 30, TimeUnit.SECONDS))
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
@@ -221,13 +221,14 @@ class DownloadEngine(
             }
 
             // If this is an HLS playlist (.m3u8), download segments sequentially
-            if (activeDownloadUrl.substringBefore("?").endsWith(".m3u8", ignoreCase = true) ||
+            val cleanHlsCheck = activeDownloadUrl.substringBefore("#").substringBefore("?")
+            if (cleanHlsCheck.endsWith(".m3u8", ignoreCase = true) ||
                 activeDownloadUrl.contains(".m3u8?", ignoreCase = true)
             ) {
                 executeHlsDownload(
                     downloadId = downloadId,
                     currentItem = currentItem,
-                    playlistUrl = activeDownloadUrl,
+                    playlistUrl = activeDownloadUrl.substringBefore("#"),
                     targetFile = targetFile,
                     safeTitle = safeTitle
                 )
@@ -791,35 +792,83 @@ class DownloadEngine(
         safeTitle: String
     ) {
         val partFile = File("${targetFile.absolutePath}.hls.part")
-        try {
-            val playlistReq = Request.Builder()
-                .url(playlistUrl)
+        var activeItem = currentItem
+        var activePlaylistUrl = playlistUrl.substringBefore("#")
+
+        fun buildHlsRequest(urlToFetch: String): Request {
+            val builder = Request.Builder()
+                .url(urlToFetch)
                 .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
-                .header("Referer", if (currentItem.sourceUrl.contains("ok.ru", true)) "https://ok.ru/" else currentItem.sourceUrl)
-                .build()
-            val playlistResp = httpClient.newCall(playlistReq).execute()
-            val playlistBody = if (playlistResp.isSuccessful) playlistResp.body?.string().orEmpty() else ""
+                .header("Accept", "*/*")
+            val isDm = urlToFetch.contains("dailymotion.com", true) ||
+                urlToFetch.contains("dmcdn.net", true) ||
+                activeItem.sourceUrl.contains("dailymotion.com", true) ||
+                activeItem.sourceUrl.contains("dai.ly", true)
+            when {
+                isDm -> {
+                    builder.header("Referer", "https://www.dailymotion.com/")
+                    builder.header("Origin", "https://www.dailymotion.com")
+                }
+                activeItem.sourceUrl.contains("ok.ru", true) -> {
+                    builder.header("Referer", "https://ok.ru/")
+                }
+                activeItem.sourceUrl.startsWith("http", true) -> {
+                    builder.header("Referer", activeItem.sourceUrl)
+                }
+            }
+            return builder.build()
+        }
+
+        try {
+            var playlistReq = buildHlsRequest(activePlaylistUrl)
+            var playlistResp = httpClient.newCall(playlistReq).execute()
+            var playlistCode = playlistResp.code
+            var playlistBody = if (playlistResp.isSuccessful) playlistResp.body?.string().orEmpty() else ""
             playlistResp.close()
+
+            // If CDN token expired / 403 / empty playlist, refresh source metadata once and retry
+            if (playlistBody.isBlank() && activeItem.sourceUrl.startsWith("http", true)) {
+                DailymotionMediaExtractionEngine.invalidateCache(activeItem.sourceUrl)
+                FacebookMediaExtractionEngine.invalidateCache(activeItem.sourceUrl)
+                OdnoklassnikiMediaExtractionEngine.invalidateCache(activeItem.sourceUrl)
+                val freshMeta = MediaExtractor.extract(activeItem.sourceUrl).getOrNull()
+                val refreshed = selectMatchingFormatUrl(freshMeta, activeItem)?.substringBefore("#")
+                if (!refreshed.isNullOrBlank()) {
+                    activePlaylistUrl = refreshed
+                    activeItem = activeItem.copy(downloadUrl = activePlaylistUrl)
+                    downloadDao.update(activeItem)
+                    playlistReq = buildHlsRequest(activePlaylistUrl)
+                    playlistResp = httpClient.newCall(playlistReq).execute()
+                    playlistCode = playlistResp.code
+                    playlistBody = if (playlistResp.isSuccessful) playlistResp.body?.string().orEmpty() else ""
+                    playlistResp.close()
+                }
+            }
+
             if (playlistBody.isBlank()) {
-                throw IllegalStateException("Empty HLS playlist")
+                throw IllegalStateException("Empty HLS playlist (HTTP $playlistCode)")
             }
 
             // If master playlist, pick best variant matching quality (skipping I-FRAME-STREAM-INF)
-            var mediaPlaylistUrl = playlistUrl
+            var mediaPlaylistUrl = activePlaylistUrl
             var mediaPlaylistBody = playlistBody
             if (playlistBody.contains("#EXT-X-STREAM-INF", ignoreCase = true)) {
                 val lines = playlistBody.lines()
                 var bestVariantUrl: String? = null
                 var bestBandwidth = -1L
-                val desiredHeight = Regex("""(\d{3,4})""").find(currentItem.quality)?.groupValues?.get(1)?.toIntOrNull()
+                val desiredHeight = Regex("""(\d{3,4})""").find(activeItem.quality)?.groupValues?.get(1)?.toIntOrNull()
                 for (i in lines.indices) {
                     val line = lines[i].trim()
                     if (line.startsWith("#EXT-X-STREAM-INF:", ignoreCase = true)) {
                         val nextUrl = lines.drop(i + 1).firstOrNull { it.isNotBlank() && !it.startsWith("#") }?.trim()
+                            ?.substringBefore("#")
                             ?: continue
                         val bw = Regex("""BANDWIDTH=(\d+)""").find(line)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
-                        val h = Regex("""RESOLUTION=\d+x(\d+)""").find(line)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
-                        if (desiredHeight != null && h == desiredHeight) {
+                        val resMatch = Regex("""RESOLUTION=(\d+)x(\d+)""").find(line)
+                        val w = resMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                        val h = resMatch?.groupValues?.getOrNull(2)?.toIntOrNull() ?: 0
+                        val qualitySide = if (w > 0 && h > 0) minOf(w, h) else h
+                        if (desiredHeight != null && qualitySide == desiredHeight) {
                             bestVariantUrl = nextUrl
                             break
                         }
@@ -830,11 +879,15 @@ class DownloadEngine(
                     }
                 }
                 if (!bestVariantUrl.isNullOrBlank()) {
-                    mediaPlaylistUrl = resolveHlsUrl(playlistUrl, bestVariantUrl)
-                    val varReq = playlistReq.newBuilder().url(mediaPlaylistUrl).build()
+                    mediaPlaylistUrl = resolveHlsUrl(activePlaylistUrl, bestVariantUrl).substringBefore("#")
+                    val varReq = buildHlsRequest(mediaPlaylistUrl)
                     val varResp = httpClient.newCall(varReq).execute()
+                    val varCode = varResp.code
                     mediaPlaylistBody = if (varResp.isSuccessful) varResp.body?.string().orEmpty() else ""
                     varResp.close()
+                    if (mediaPlaylistBody.isBlank()) {
+                        throw IllegalStateException("Empty HLS variant playlist (HTTP $varCode)")
+                    }
                 }
             }
 
@@ -864,7 +917,7 @@ class DownloadEngine(
                             throw CancellationException("HLS download cancelled")
                         }
                         try {
-                            val segReq = playlistReq.newBuilder().url(segUrl).build()
+                            val segReq = buildHlsRequest(segUrl)
                             val segResp = httpClient.newCall(segReq).execute()
                             if (!segResp.isSuccessful) {
                                 val code = segResp.code
@@ -897,7 +950,7 @@ class DownloadEngine(
 
                     val pct = (((index + 1) * 100) / segments.size).coerceIn(1, 99)
                     downloadDao.update(
-                        currentItem.copy(
+                        activeItem.copy(
                             downloadedBytes = totalBytes,
                             totalBytes = totalBytes,
                             progressPercent = pct,
@@ -907,21 +960,21 @@ class DownloadEngine(
                             localFilePath = targetFile.absolutePath
                         )
                     )
-                    notificationHelper.showProgressNotification(downloadId, currentItem.title, pct, "HLS", "--:--")
+                    notificationHelper.showProgressNotification(downloadId, activeItem.title, pct, "HLS", "--:--")
                 }
             }
 
             if (targetFile.exists()) targetFile.delete()
             partFile.renameTo(targetFile)
 
-            if (!MediaMuxerHelper.verifyMediaFilePlayable(targetFile, currentItem.mediaType == MediaType.AUDIO)) {
+            if (!MediaMuxerHelper.verifyMediaFilePlayable(targetFile, activeItem.mediaType == MediaType.AUDIO)) {
                 targetFile.delete()
                 throw IllegalStateException("Downloaded HLS file failed integrity check.")
             }
 
-            val mediaStoreUri = publishToMediaStore(targetFile, safeTitle, currentItem.containerFormat)
+            val mediaStoreUri = publishToMediaStore(targetFile, safeTitle, activeItem.containerFormat)
             downloadDao.update(
-                currentItem.copy(
+                activeItem.copy(
                     downloadedBytes = targetFile.length(),
                     totalBytes = targetFile.length(),
                     progressPercent = 100,

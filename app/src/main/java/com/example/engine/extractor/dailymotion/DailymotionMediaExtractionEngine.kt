@@ -44,7 +44,7 @@ object DailymotionMediaExtractionEngine {
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .protocols(listOf(Protocol.HTTP_1_1))
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
@@ -231,16 +231,16 @@ object DailymotionMediaExtractionEngine {
 
         if (!autoHlsUrl.isNullOrBlank() && formats.isEmpty()) {
             val masterText = fetchText(autoHlsUrl!!)
-            val hlsVariants = OdnoklassnikiMetadataParser.parseHlsMasterPlaylist(masterText, autoHlsUrl!!)
-            val seenH = HashSet<Int>()
-            for (v in hlsVariants) {
-                val h = if (v.height > 0) v.height else 720
-                if (!seenH.add(h)) continue
-                val qLabel = OdnoklassnikiMetadataParser.heightToQualityLabel(h)
-                val bw = if (v.bandwidth > 0L) v.bandwidth else h * 1_500L
+            val dmVariants = parseDailymotionMasterPlaylist(masterText, autoHlsUrl!!)
+            val seenQ = HashSet<Int>()
+            for (v in dmVariants) {
+                val qHeight = v.qualityHeight
+                if (!seenQ.add(qHeight)) continue
+                val qLabel = OdnoklassnikiMetadataParser.heightToQualityLabel(qHeight)
+                val bw = if (v.bandwidth > 0L) v.bandwidth else qHeight * 1_500L
                 formats.add(
                     MediaFormatOption(
-                        formatId = "dm_hls_${h}p",
+                        formatId = "dm_hls_${qHeight}p",
                         mediaType = MediaType.VIDEO,
                         label = "$qLabel MP4 (HLS)",
                         resolutionOrQuality = qLabel,
@@ -340,12 +340,58 @@ object DailymotionMediaExtractionEngine {
         }
     }
 
+    private data class DmHlsVariant(
+        val qualityHeight: Int,
+        val bandwidth: Long,
+        val url: String
+    )
+
+    private fun parseDailymotionMasterPlaylist(playlistText: String, baseUrl: String): List<DmHlsVariant> {
+        if (!playlistText.contains("#EXTM3U", ignoreCase = true)) return emptyList()
+        val lines = playlistText.lines()
+        val result = mutableListOf<DmHlsVariant>()
+        val basePrefix = baseUrl.substringBeforeLast("/")
+
+        for (i in lines.indices) {
+            val line = lines[i].trim()
+            if (line.startsWith("#EXT-X-STREAM-INF:", ignoreCase = true)) {
+                val rawNext = lines.drop(i + 1).firstOrNull { it.isNotBlank() && !it.startsWith("#") }?.trim()
+                    ?: continue
+                // Strip Dailymotion CDN fragment tags like `#cell=cf3` so .m3u8 detection and HTTP requests stay clean
+                val cleanNext = rawNext.substringBefore("#")
+                val resolvedUrl = when {
+                    cleanNext.startsWith("http", true) -> cleanNext
+                    cleanNext.startsWith("/") -> {
+                        val origin = Regex("""^(https?://[^/]+)""").find(baseUrl)?.groupValues?.getOrNull(1) ?: ""
+                        "$origin$cleanNext"
+                    }
+                    else -> "$basePrefix/$cleanNext"
+                }
+                val bandwidth = Regex("""BANDWIDTH=(\d+)""").find(line)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+                val resMatch = Regex("""RESOLUTION=(\d+)x(\d+)""").find(line)
+                val w = resMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                val h = resMatch?.groupValues?.getOrNull(2)?.toIntOrNull() ?: 0
+                val nameNum = Regex("""NAME="(\d+)""").find(line)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                // For vertical videos (e.g. 720x1280), min(w, h) gives the true quality tier (720p, 1080p, 480p, 360p)
+                val qualityHeight = when {
+                    w > 0 && h > 0 -> minOf(w, h)
+                    nameNum > 0 -> if (nameNum == 380) 360 else nameNum
+                    else -> 720
+                }
+                result.add(DmHlsVariant(qualityHeight = qualityHeight, bandwidth = bandwidth, url = resolvedUrl))
+            }
+        }
+        return result.sortedWith(compareByDescending<DmHlsVariant> { it.qualityHeight }.thenByDescending { it.bandwidth })
+    }
+
     private fun fetchText(url: String): String {
         return try {
             val req = Request.Builder()
                 .url(url)
                 .header("User-Agent", DESKTOP_UA)
                 .header("Referer", "https://www.dailymotion.com/")
+                .header("Origin", "https://www.dailymotion.com")
+                .header("Accept", "*/*")
                 .build()
             val resp = httpClient.newCall(req).execute()
             val text = if (resp.isSuccessful) resp.body?.string().orEmpty() else ""

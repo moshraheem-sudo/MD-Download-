@@ -93,6 +93,7 @@ object BrowserSessionManager {
             rawHost.contains("twitter.com") || rawHost.contains("x.com") -> "x.com"
             rawHost.contains("ok.ru") || rawHost.contains("odnoklassniki.ru") -> "ok.ru"
             rawHost.contains("pinterest.") || rawHost.contains("pin.it") -> "pinterest.com"
+            rawHost.contains("dailymotion.com") || rawHost.contains("dai.ly") -> "dailymotion.com"
             else -> rawHost.removePrefix("www.").removePrefix("m.").removePrefix("web.")
         }
     }
