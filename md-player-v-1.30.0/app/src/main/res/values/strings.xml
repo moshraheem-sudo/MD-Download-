@@ -1,0 +1,270 @@
+<resources>
+    <string name="app_name">MD Player</string>
+    <string name="app_tagline">Next-Gen Media Experience</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_videos">Videos</string>
+    <string name="nav_audios">Audios</string>
+    <string name="nav_playlists">Playlists</string>
+    <string name="nav_history">History</string>
+    <string name="nav_favorites">Favorites</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Common Actions -->
+    <string name="action_back">Back</string>
+    <string name="action_search">Search</string>
+    <string name="action_play">Play</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_stop">Stop</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_confirm">Confirm</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_add">Add</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_close">Close</string>
+    <string name="action_play_from_beginning">Start from Beginning</string>
+    <string name="action_resume_from_last">Resume from Last Watched</string>
+    <string name="rename_dialog_title">Rename Media</string>
+    <string name="rename_dialog_hint">Enter title</string>
+    <string name="action_save">Save</string>
+    <string name="action_info">Info</string>
+    <string name="action_refresh">Rescan</string>
+    <string name="scan_options_title">Media Scan</string>
+    <string name="scan_full_device">Full Device Scan</string>
+    <string name="scan_full_device_desc">Scan all system folders and apps</string>
+    <string name="scan_specific_folder">Scan Specific Folder</string>
+    <string name="scan_specific_folder_desc">Select a specific folder to scan</string>
+    <string name="scan_completed">Scan Completed</string>
+    <string name="scan_storage_in_progress">Scanning storage…</string>
+    <string name="scan_stage_videos">Scanning videos…</string>
+    <string name="scan_stage_audio">Scanning audio tracks…</string>
+    <string name="scan_stage_saving">Saving to library…</string>
+    <string name="scan_stage_up_to_date">Library up to date</string>
+    <string name="scan_stage_preparing">Preparing scanner…</string>
+    <string name="videos_count_formatted">%1$d videos</string>
+    <string name="video_count_single">1 video</string>
+    <string name="audios_count_formatted">%1$d audio tracks</string>
+    <string name="rename_folder">Rename Folder</string>
+    <string name="rename_folder_desc">Enter new folder name (without affecting original files):</string>
+    <string name="folder_name">Folder Name</string>
+    <string name="system_video_folders">System Video Folders</string>
+    <string name="empty_folder_videos">No videos inside this folder</string>
+    <string name="home_continue_watching">Continue Watching</string>
+    <string name="action_open_url">Stream URL</string>
+    <string name="action_open_file">Local File</string>
+    <string name="action_history">History</string>
+    <string name="action_add_to_playlist">Add to Playlist</string>
+    <string name="action_add_to_favorites">Favorite</string>
+    <string name="action_remove_from_favorites">Unfavorite</string>
+
+    <!-- Home & Headers -->
+    <string name="see_all">See All</string>
+    <string name="header_quick_actions">Quick Actions</string>
+    <string name="header_recent_videos">Recently Played Videos</string>
+    <string name="header_recent_audio">Recent Audio Tracks</string>
+    <string name="header_favorites">Your Favorites</string>
+    <string name="empty_home_title">Ready for Your Media</string>
+    <string name="empty_home_desc">Scan device storage or enter a streaming URL to start playback</string>
+
+    <!-- Media Library -->
+    <string name="action_scan_folder">Scan Folder</string>
+    <string name="scan_folder_desc">Scan any folder on phone storage</string>
+    <string name="folder_scanned_count">Found %1$d videos in folder</string>
+    <string name="search_hint">Search by title…</string>
+    <string name="filter_all">All</string>
+    <string name="filter_videos">Videos</string>
+    <string name="filter_audios">Audios</string>
+    <string name="sort_by">Sort by</string>
+    <string name="sort_name">Title</string>
+    <string name="sort_date">Date Added</string>
+    <string name="sort_size">File Size</string>
+    <string name="sort_duration">Duration</string>
+    <string name="empty_videos">No videos found. Check permissions or tap refresh.</string>
+    <string name="empty_audios">No audio tracks found on this device.</string>
+    <string name="empty_favorites">No favorites yet. Tap the heart icon on any media item.</string>
+    <string name="empty_favorite_videos">No favorite videos yet. Tap the heart icon on any video to add it.</string>
+    <string name="empty_favorite_audios">No favorite audio tracks yet. Tap the heart icon on any track to add it.</string>
+    <string name="empty_history">No playback history recorded yet.</string>
+    <string name="empty_history_videos">No video watch history recorded yet.</string>
+    <string name="empty_history_audios">No audio playback history recorded yet.</string>
+    <string name="stopped_at">Stopped at %1$s / %2$s</string>
+    <string name="clear_history_confirm_title">Clear History</string>
+    <string name="clear_history_confirm_msg">Are you sure you want to clear all playback history?</string>
+    <string name="empty_playlists">No playlists created yet. Tap + to create one.</string>
+    <string name="grant_storage_permission">Grant Storage Access</string>
+    <string name="storage_permission_rationale">Aura Player needs storage permission to list and play your local videos and music files.</string>
+
+    <!-- Stream Dialog -->
+    <string name="stream_dialog_title">Play Network Stream</string>
+    <string name="stream_dialog_hint">https://example.com/stream.m3u8</string>
+    <string name="stream_dialog_support_hint">Supports HTTP(S), HLS (.m3u8), DASH (.mpd), MP4, MKV streams</string>
+    <string name="stream_dialog_play">Start Stream</string>
+
+    <!-- Video Player Controls -->
+    <string name="player_aspect_ratio">Aspect Ratio</string>
+    <string name="player_aspect_fit">Fit to Screen</string>
+    <string name="player_aspect_fill">Crop &amp; Fill</string>
+    <string name="player_aspect_zoom">Zoomed</string>
+    <string name="player_aspect_16_9">16:9</string>
+    <string name="player_aspect_4_3">4:3</string>
+    <string name="player_speed">Playback Speed</string>
+    <string name="player_tracks">Tracks &amp; Subtitles</string>
+    <string name="view_grid">Grid</string>
+    <string name="view_list">List</string>
+    <string name="player_subtitles">Subtitles</string>
+    <string name="player_audio_tracks">Audio Tracks</string>
+    <string name="player_no_audio_tracks">No alternate audio tracks available</string>
+    <string name="player_video_tracks">Video Quality</string>
+    <string name="player_default_video_stream">Default video stream</string>
+    <string name="player_language_label">Language: %s</string>
+    <string name="player_no_queue_videos">No other videos in current queue</string>
+    <string name="player_load_external_sub">Load External Subtitle (.srt, .vtt)</string>
+    <string name="player_sub_none">Off</string>
+    <string name="player_pip">Picture-in-Picture</string>
+    <string name="player_lock_controls">Lock Controls</string>
+    <string name="player_unlock_controls">Unlock Controls</string>
+    <string name="player_resume_prompt">Resume from %s?</string>
+    <string name="player_resume_action">Resume</string>
+    <string name="player_restart_action">Start Over</string>
+    <string name="player_speed_indicator">Speed: %1$.2fx</string>
+    <string name="player_volume_indicator">Volume: %1$d%%</string>
+    <string name="player_brightness_indicator">Brightness: %1$d%%</string>
+    <string name="player_speed_btn">Speed</string>
+    <string name="player_screenshot">Screenshot</string>
+    <string name="player_screenshot_saved">Screenshot captured</string>
+    <string name="player_rotate_orientation">Screen Orientation</string>
+    <string name="player_mute">Mute</string>
+    <string name="player_unmute">Unmute</string>
+    <string name="player_listen_mode">Background Audio</string>
+    <string name="player_playlist_queue">Playlist / Queue</string>
+    <string name="player_quality_hdr">Quality</string>
+    <string name="player_replay">Replay</string>
+    <string name="player_pip_expand">Expand</string>
+    <string name="player_speed_2x_hold">2X Speed</string>
+    <string name="player_zoom_percent">Zoom %1$d%%</string>
+    <string name="player_zoom_reset">Reset</string>
+    <string name="player_volume_booster">Volume Booster</string>
+    <string name="player_volume_booster_percent">Volume Boost: %1$d%%</string>
+    <string name="player_ab_repeat">A-B Repeat</string>
+    <string name="player_ab_repeat_set_a">Set Point A</string>
+    <string name="player_ab_repeat_set_b">Set Point B</string>
+    <string name="player_ab_repeat_clear">Clear A-B Loop</string>
+    <string name="player_ab_repeat_active">A-B Looping</string>
+    <string name="player_ab_repeat_hud">A-B Loop: %1$s ➔ %2$s</string>
+
+    <!-- Audio Player -->
+    <string name="audio_player_title">Now Playing</string>
+    <string name="audio_unknown_artist">Unknown Artist</string>
+    <string name="audio_unknown_album">Unknown Album</string>
+    <string name="repeat_mode_off">Repeat Off</string>
+    <string name="repeat_mode_one">Repeat Current Track</string>
+    <string name="repeat_mode_all">Repeat All Tracks</string>
+    <string name="shuffle_mode_on">Shuffle On</string>
+    <string name="shuffle_mode_off">Shuffle Off</string>
+
+    <!-- Playlists -->
+    <string name="create_playlist">Create Playlist</string>
+    <string name="playlist_name_hint">Playlist Name</string>
+    <string name="delete_playlist_confirm">Are you sure you want to delete playlist "%s"?</string>
+    <string name="delete_file_confirm">Are you sure you want to delete "%s"? This cannot be undone.</string>
+
+    <!-- File Info Sheet -->
+    <string name="file_info_title">Media Details</string>
+    <string name="file_info_filename">Filename</string>
+    <string name="file_info_path">File Path</string>
+    <string name="file_info_size">Size</string>
+    <string name="file_info_duration">Duration</string>
+    <string name="file_info_resolution">Resolution</string>
+    <string name="file_info_mime">MIME Type</string>
+    <string name="file_info_date">Modified</string>
+
+    <!-- Storage Permissions & All Files Access -->
+    <string name="settings_section_storage_permissions">Storage &amp; Permissions</string>
+    <string name="manage_all_files_title">All Files Access</string>
+    <string name="manage_all_files_desc">Allows player to find all videos anywhere on device across all installed system applications</string>
+    <string name="grant_permission_btn">Grant Permission</string>
+    <string name="permission_granted_badge">Active</string>
+    <string name="all_files_banner_title">Show all system videos</string>
+    <string name="all_files_banner_desc">Grant All Files Access so the player can scan and discover all app videos on your device</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_theme">Theme Mode</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_section_playback">Playback Behavior</string>
+    <string name="settings_auto_play_next">Auto-play Next Video/Track</string>
+    <string name="settings_remember_position">Remember Playback Position</string>
+    <string name="settings_background_play">Background Playback</string>
+    <string name="settings_auto_pip">Auto Picture-in-Picture on Home</string>
+    <string name="settings_seek_duration">Seek Interval (Seconds)</string>
+    <string name="settings_section_subtitles">Subtitles &amp; Audio</string>
+    <string name="settings_subtitle_size">Default Subtitle Size</string>
+    <string name="settings_subtitle_color">Subtitle Color</string>
+    <string name="settings_section_about">About &amp; Reset</string>
+    <string name="settings_app_version">Version 1.30.0</string>
+    <string name="settings_reset_all">Reset Player Settings to Default</string>
+    <string name="settings_reset_confirm">Reset all settings to default values?</string>
+
+    <!-- Gallery & Photo View -->
+    <string name="view_mode_gallery">Photo Gallery View</string>
+    <string name="view_mode_list">Detailed List View</string>
+    <string name="action_toggle_view">Toggle View Mode</string>
+
+    <!-- Share & Delete options -->
+    <string name="action_share">Share</string>
+    <string name="delete_dialog_title">Delete Media Option</string>
+    <string name="delete_from_app_only">Remove from app library only</string>
+    <string name="delete_permanently_device">Delete permanently from phone</string>
+    <string name="delete_permanent_warning">Are you sure you want to permanently delete this file from device storage?</string>
+
+    <!-- Language & Copyright -->
+    <string name="settings_language">App Language</string>
+    <string name="language_arabic">العربية</string>
+    <string name="language_english">English</string>
+    <string name="language_system">System</string>
+    <string name="settings_copyright">© MD Player 1.30.0 2026</string>
+    <string name="settings_developer_credit">Designed by Mohammed Shaheed</string>
+
+    <!-- Selection -->
+    <string name="action_select_all">Select All</string>
+    <string name="action_deselect_all">Deselect All</string>
+    <string name="selected_count_format">%1$d selected</string>
+
+    <!-- MP3 Conversion -->
+    <string name="action_convert_to_mp3">Convert to MP3</string>
+    <string name="conversion_in_progress">Converting to MP3…</string>
+    <string name="conversion_completed">Conversion completed successfully</string>
+    <string name="conversion_failed">Failed to convert video to audio</string>
+    <string name="action_cancel_conversion">Cancel Conversion</string>
+    <!-- Video Tabs & Folders -->
+    <string name="tab_all_videos">All Videos</string>
+    <string name="tab_system_folders">System Folders</string>
+    <string name="empty_video_folders">No video folders found.</string>
+    <!-- In-Player Gestures HUD -->
+    <string name="speed_2x_hud">2X Speed</string>
+    <string name="zoom_hud">Zoom %1$d%%</string>
+
+    <!-- Casting -->
+    <string name="action_cast">Cast to TV / Devices</string>
+    <string name="cast_dialog_title">Cast Video to Screen</string>
+    <string name="cast_searching">Searching for nearby devices and Smart TVs…</string>
+    <string name="cast_connected">Successfully connected and casting to %1$s</string>
+
+    <!-- Gestures & Backup -->
+    <string name="settings_section_gestures">Gesture Controls</string>
+    <string name="settings_enable_gestures">Enable Player Gestures</string>
+    <string name="settings_volume_gesture">Swipe for Volume</string>
+    <string name="settings_brightness_gesture">Swipe for Brightness</string>
+    <string name="settings_double_tap_seek">Double Tap to Seek</string>
+    <string name="settings_section_backup">Backup &amp; Restore</string>
+    <string name="settings_export_backup">Export Backup (JSON)</string>
+    <string name="settings_import_backup">Import Backup (JSON)</string>
+    <string name="backup_success">Backup exported successfully</string>
+    <string name="restore_success">Data restored successfully</string>
+    <string name="backup_failed">Backup or restore failed</string>
+</resources>

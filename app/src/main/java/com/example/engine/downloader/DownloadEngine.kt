@@ -180,11 +180,7 @@ class DownloadEngine(
         if (currentItem.status == DownloadStatus.COMPLETED) return@withContext
 
         // Sanitize file name
-        val safeTitle = currentItem.title
-            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
-            .take(60)
-            .trim()
-            .ifBlank { "Media_${System.currentTimeMillis()}" }
+        val safeTitle = com.example.util.SecurityGuard.sanitizeFileName(currentItem.title)
 
         val finalFileName = "$safeTitle.${currentItem.containerFormat}"
         val targetFile = File(safeDownloadDir, finalFileName)

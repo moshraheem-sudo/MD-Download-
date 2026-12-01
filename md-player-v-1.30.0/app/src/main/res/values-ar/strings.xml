@@ -1,0 +1,268 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MD Player</string>
+    <string name="app_tagline">تجربة وسائط فائقة الجودة</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">الرئيسية</string>
+    <string name="nav_videos">فيديوهات</string>
+    <string name="nav_audios">صوتيات</string>
+    <string name="nav_playlists">القوائم</string>
+    <string name="nav_history">السجل</string>
+    <string name="nav_favorites">المفضلة</string>
+    <string name="nav_settings">الإعدادات</string>
+
+    <!-- Common Actions -->
+    <string name="action_back">رجوع</string>
+    <string name="action_search">بحث</string>
+    <string name="action_play">تشغيل</string>
+    <string name="action_pause">إيقاف مؤقت</string>
+    <string name="action_stop">إيقاف</string>
+    <string name="action_delete">حذف</string>
+    <string name="action_confirm">تأكيد</string>
+    <string name="action_cancel">إلغاء</string>
+    <string name="action_add">إضافة</string>
+    <string name="action_edit">تعديل</string>
+    <string name="action_rename">تغيير الاسم</string>
+    <string name="rename_dialog_title">تغيير اسم الملف</string>
+    <string name="rename_dialog_hint">أدخل الاسم الجديد</string>
+    <string name="action_save">حفظ</string>
+    <string name="action_info">معلومات</string>
+    <string name="action_refresh">فحص</string>
+    <string name="scan_options_title">خيارات فحص الوسائط</string>
+    <string name="scan_full_device">فحص شامل للهاتف</string>
+    <string name="scan_full_device_desc">فحص شامل لكافة مجلدات وتطبيقات النظام</string>
+    <string name="scan_specific_folder">فحص مجلد محدد</string>
+    <string name="scan_specific_folder_desc">تحديد مجلد مخصص لفحصه وإضافته للمكتبة</string>
+    <string name="scan_completed">اكتمل الفحص</string>
+    <string name="scan_storage_in_progress">جاري فحص الذاكرة…</string>
+    <string name="scan_stage_videos">جاري فحص الفيديوهات…</string>
+    <string name="scan_stage_audio">جاري فحص المقاطع الصوتية…</string>
+    <string name="scan_stage_saving">جاري الحفظ في المكتبة…</string>
+    <string name="scan_stage_up_to_date">المكتبة محدثة بالكامل</string>
+    <string name="scan_stage_preparing">جاري تهيئة الفحص…</string>
+    <string name="videos_count_formatted">%1$d فيديو</string>
+    <string name="video_count_single">1 فيديو</string>
+    <string name="audios_count_formatted">%1$d مقطع صوتي</string>
+    <string name="rename_folder">تغيير اسم المجلد</string>
+    <string name="rename_folder_desc">أدخل الاسم الجديد للمجلد (دون التأثير على الملفات الأصلية):</string>
+    <string name="folder_name">اسم المجلد</string>
+    <string name="system_video_folders">مجلدات فيديو النظام</string>
+    <string name="empty_folder_videos">لا توجد فيديوهات داخل هذا المجلد</string>
+    <string name="home_continue_watching">متابعة المشاهدة</string>
+    <string name="action_open_url">رابط بث</string>
+    <string name="action_open_file">ملف محلي</string>
+    <string name="action_history">السجل</string>
+    <string name="action_add_to_playlist">إضافة لقائمة التشغيل</string>
+    <string name="action_add_to_favorites">إضافة للمفضلة</string>
+    <string name="action_remove_from_favorites">إزالة من المفضلة</string>
+
+    <!-- Home & Headers -->
+    <string name="see_all">عرض الكل</string>
+    <string name="header_quick_actions">إجراءات سريعة</string>
+    <string name="header_recent_videos">آخر الفيديوهات المشغلة</string>
+    <string name="header_recent_audio">آخر المقاطع الصوتية</string>
+    <string name="header_favorites">المفضلة لديك</string>
+    <string name="empty_home_title">جاهز لتشغيل ملفاتك</string>
+    <string name="empty_home_desc">افحص ملفات الجهاز أو أدخل رابط بث مباشر للبدء فوراً</string>
+
+    <!-- Media Library -->
+    <string name="action_scan_folder">فحص مجلد</string>
+    <string name="scan_folder_desc">فحص أي مجلد مخصص في الهاتف</string>
+    <string name="folder_scanned_count">تم العثور على %1$d فيديو في المجلد</string>
+    <string name="search_hint">ابحث بالاسم…</string>
+    <string name="filter_all">الكل</string>
+    <string name="filter_videos">فيديو</string>
+    <string name="filter_audios">صوتيات</string>
+    <string name="sort_by">ترتيب حسب</string>
+    <string name="sort_name">الاسم</string>
+    <string name="sort_date">تاريخ الإضافة</string>
+    <string name="sort_size">الحجم</string>
+    <string name="sort_duration">المدة</string>
+    <string name="empty_videos">لم يتم العثور على فيديوهات. تأكد من منح الصلاحيات ثم اضغط تحديث.</string>
+    <string name="empty_audios">لم يتم العثور على ملفات صوتية في هذا الجهاز.</string>
+    <string name="empty_favorites">لا توجد عناصر في المفضلة بعد. اضغط على أيقونة القلب للإضافة.</string>
+    <string name="empty_favorite_videos">لا توجد فيديوهات في المفضلة بعد. اضغط على أيقونة القلب للإضافة.</string>
+    <string name="empty_favorite_audios">لا توجد مقاطع صوتية في المفضلة بعد. اضغط على أيقونة القلب للإضافة.</string>
+    <string name="empty_history">سجل التشغيل فارغ حتى الآن.</string>
+    <string name="empty_history_videos">لا يوجد سجل مشاهدة للفيديوهات حتى الآن.</string>
+    <string name="empty_history_audios">لا يوجد سجل استماع للصوتيات حتى الآن.</string>
+    <string name="stopped_at">توقف عند %1$s من %2$s</string>
+    <string name="clear_history_confirm_title">مسح السجل</string>
+    <string name="clear_history_confirm_msg">هل أنت متأكد من رغبتك في مسح سجل المشاهدة والاستماع بالكامل؟</string>
+    <string name="empty_playlists">لا توجد قوائم تشغيل. اضغط + لإنشاء قائمة جديدة.</string>
+    <string name="grant_storage_permission">منح إذن الوصول للذاكرة</string>
+    <string name="storage_permission_rationale">يحتاج مشغل Aura لإذن قراءة الوسائط لعرض وتشغيل الفيديوهات والمقاطع الصوتية المحفوظة في جهازك.</string>
+
+    <!-- Stream Dialog -->
+    <string name="stream_dialog_title">تشغيل رابط شبكي (بث مباشر)</string>
+    <string name="stream_dialog_hint">https://example.com/stream.m3u8</string>
+    <string name="stream_dialog_support_hint">يدعم HTTP(S) وروابط HLS (.m3u8) و DASH (.mpd) و MP4 و MKV</string>
+    <string name="stream_dialog_play">بدء التشغيل</string>
+
+    <!-- Video Player Controls -->
+    <string name="player_aspect_ratio">نسبة العرض</string>
+    <string name="player_aspect_fit">ملاءمة الشاشة</string>
+    <string name="player_aspect_fill">اقتصاص وملء</string>
+    <string name="player_aspect_zoom">تكبير Zoom</string>
+    <string name="player_aspect_16_9">16:9</string>
+    <string name="player_aspect_4_3">4:3</string>
+    <string name="player_speed">سرعة التشغيل</string>
+    <string name="player_tracks">المسارات والترجمة</string>
+    <string name="view_grid">شبكة</string>
+    <string name="view_list">قائمة</string>
+    <string name="player_subtitles">الترجمة</string>
+    <string name="player_audio_tracks">المسار الصوتي</string>
+    <string name="player_no_audio_tracks">لا تتوفر مسارات صوتية بديلة</string>
+    <string name="player_video_tracks">جودة الفيديو</string>
+    <string name="player_default_video_stream">مسار الفيديو الافتراضي</string>
+    <string name="player_language_label">اللغة: %s</string>
+    <string name="player_no_queue_videos">لا توجد فيديوهات أخرى في قائمة الانتظار</string>
+    <string name="player_load_external_sub">تحميل ترجمة خارجية (.srt, .vtt)</string>
+    <string name="player_sub_none">إيقاف الترجمة</string>
+    <string name="player_pip">نافذة عائمة (PiP)</string>
+    <string name="player_lock_controls">قفل أزرار التحكم</string>
+    <string name="player_unlock_controls">فتح أزرار التحكم</string>
+    <string name="player_resume_prompt">هل تريد الاستكمال من %s؟</string>
+    <string name="player_resume_action">استكمال</string>
+    <string name="player_restart_action">من البداية</string>
+    <string name="player_speed_indicator">السرعة: %1$.2fx</string>
+    <string name="player_volume_indicator">الصوت: %1$d%%</string>
+    <string name="player_brightness_indicator">السطوع: %1$d%%</string>
+    <string name="player_speed_btn">السرعة</string>
+    <string name="player_screenshot">قص / لقطة شاشة</string>
+    <string name="player_screenshot_saved">تم أخذ لقطة شاشة</string>
+    <string name="player_rotate_orientation">تدوير الشاشة</string>
+    <string name="player_mute">كتم الصوت</string>
+    <string name="player_unmute">تشغيل الصوت</string>
+    <string name="player_listen_mode">وضع الاستماع</string>
+    <string name="player_playlist_queue">قائمة التشغيل</string>
+    <string name="player_quality_hdr">الجودة</string>
+    <string name="player_replay">إعادة التشغيل</string>
+    <string name="player_pip_expand">تكبير</string>
+    <string name="player_speed_2x_hold">تسريع 2X</string>
+    <string name="player_zoom_percent">تكبير %1$d%%</string>
+    <string name="player_zoom_reset">إعادة ضبط</string>
+    <string name="player_volume_booster">معزز الصوت</string>
+    <string name="player_volume_booster_percent">معزز الصوت: %1$d%%</string>
+    <string name="player_ab_repeat">تكرار A-B</string>
+    <string name="player_ab_repeat_set_a">تحديد البداية [A]</string>
+    <string name="player_ab_repeat_set_b">تحديد النهاية [B]</string>
+    <string name="player_ab_repeat_clear">إلغاء التكرار</string>
+    <string name="player_ab_repeat_active">تكرار المقطع [A-B]</string>
+    <string name="player_ab_repeat_hud">تكرار A-B: %1$s ➔ %2$s</string>
+
+    <!-- Audio Player -->
+    <string name="audio_player_title">قيد التشغيل الآن</string>
+    <string name="audio_unknown_artist">فنان غير معروف</string>
+    <string name="audio_unknown_album">ألبوم غير معروف</string>
+    <string name="repeat_mode_off">إيقاف التكرار</string>
+    <string name="repeat_mode_one">تكرار المقطع الحالي</string>
+    <string name="repeat_mode_all">تكرار الكل</string>
+    <string name="shuffle_mode_on">تشغيل عشوائي مفعّل</string>
+    <string name="shuffle_mode_off">تشغيل عشوائي معطّل</string>
+
+    <!-- Playlists -->
+    <string name="create_playlist">إنشاء قائمة تشغيل</string>
+    <string name="playlist_name_hint">اسم قائمة التشغيل</string>
+    <string name="delete_playlist_confirm">هل أنت متأكد من حذف قائمة التشغيل "%s"؟</string>
+    <string name="delete_file_confirm">هل تريد حذف الملف "%s" نهائياً من الذاكرة؟</string>
+
+    <!-- File Info Sheet -->
+    <string name="file_info_title">تفاصيل الملف</string>
+    <string name="file_info_filename">اسم الملف</string>
+    <string name="file_info_path">المسار</string>
+    <string name="file_info_size">الحجم</string>
+    <string name="file_info_duration">المدة</string>
+    <string name="file_info_resolution">الدقة</string>
+    <string name="file_info_mime">نوع الوسائط</string>
+    <string name="file_info_date">تاريخ التعديل</string>
+
+    <!-- Storage Permissions & All Files Access -->
+    <string name="settings_section_storage_permissions">أذونات التخزين والملفات</string>
+    <string name="manage_all_files_title">الوصول لجميع ملفات الهاتف</string>
+    <string name="manage_all_files_desc">يتيح للمشغل العثور على كافة الفيديوهات في أي مكان بالجهاز وكافة تطبيقات النظام</string>
+    <string name="grant_permission_btn">تفعيل الإذن</string>
+    <string name="permission_granted_badge">مفعّل</string>
+    <string name="all_files_banner_title">إظهار كافة فيديوات النظام</string>
+    <string name="all_files_banner_desc">امنح إذن الوصول الكامل للملفات ليتمكن المشغل من فحص واستعراض كافة فيديوهات تطبيقات النظام في هاتفك</string>
+
+    <!-- Settings -->
+    <string name="settings_title">الإعدادات</string>
+    <string name="settings_section_appearance">المظهر والتصميم</string>
+    <string name="settings_theme">نمط المظهر</string>
+    <string name="settings_theme_system">تلقائي</string>
+    <string name="settings_theme_dark">داكن</string>
+    <string name="settings_theme_light">فاتح</string>
+    <string name="settings_section_playback">سلوك التشغيل</string>
+    <string name="settings_auto_play_next">تشغيل المقطع التالي تلقائياً</string>
+    <string name="settings_remember_position">حفظ واستكمال موضع التوقف</string>
+    <string name="settings_background_play">متابعة التشغيل في الخلفية</string>
+    <string name="settings_auto_pip">تفعيل الصورة داخل صورة (PiP) عند الخروج</string>
+    <string name="settings_seek_duration">مدة التقديم والترجيع (بالثواني)</string>
+    <string name="settings_section_subtitles">الترجمة والصوت</string>
+    <string name="settings_subtitle_size">حجم خط الترجمة الافتراضي</string>
+    <string name="settings_subtitle_color">لون الترجمة</string>
+    <string name="settings_section_about">حول المشغل وإعادة الضبط</string>
+    <string name="settings_app_version">الإصدار 1.30.0</string>
+    <string name="settings_reset_all">إعادة ضبط الإعدادات للافتراضي</string>
+    <string name="settings_reset_confirm">هل تريد استعادة الإعدادات الافتراضية؟</string>
+
+    <!-- Gallery & Photo View -->
+    <string name="view_mode_gallery">عرض كمعرض الصور</string>
+    <string name="view_mode_list">عرض قائمة تفصيلية</string>
+    <string name="action_toggle_view">تبديل نمط العرض</string>
+
+    <!-- Share & Delete options -->
+    <string name="action_share">مشاركة</string>
+    <string name="delete_dialog_title">خيارات حذف الملف</string>
+    <string name="delete_from_app_only">حذف من التطبيق فقط</string>
+    <string name="delete_permanently_device">حذف نهائياً من الموبايل</string>
+    <string name="delete_permanent_warning">هل أنت تأكد من انك تريد حذف هذا الملف نهائياً من ذاكرة الهاتف؟</string>
+
+    <!-- Language & Copyright -->
+    <string name="settings_language">لغة التطبيق</string>
+    <string name="language_arabic">العربية</string>
+    <string name="language_english">English</string>
+    <string name="language_system">النظام</string>
+    <string name="settings_copyright">© MD Player 1.30.0 2026</string>
+    <string name="settings_developer_credit">تصميم: م. محمد شهيد</string>
+
+    <!-- Selection -->
+    <string name="action_select_all">تحديد الكل</string>
+    <string name="action_deselect_all">إلغاء التحديد</string>
+    <string name="selected_count_format">تم تحديد %1$d</string>
+
+    <!-- MP3 Conversion -->
+    <string name="action_convert_to_mp3">تحويل إلى Mp3</string>
+    <string name="conversion_in_progress">جارٍ التحويل إلى Mp3…</string>
+    <string name="conversion_completed">اكتمل التحويل بنجاح</string>
+    <string name="conversion_failed">فشل تحويل الفيديو إلى صوت</string>
+    <string name="action_cancel_conversion">إلغاء التحويل</string>
+    <!-- Video Tabs & Folders -->
+    <string name="tab_all_videos">جميع الفيديوهات</string>
+    <string name="tab_system_folders">مجلدات النظام</string>
+    <string name="empty_video_folders">لا توجد مجلدات فيديو حالياً.</string>
+    <!-- In-Player Gestures HUD -->
+    <string name="speed_2x_hud">السرعة 2X</string>
+    <string name="zoom_hud">تكبير %1$d%%</string>
+
+    <!-- Casting -->
+    <string name="action_cast">بث إلى التلفزيون والأجهزة (Cast)</string>
+    <string name="cast_dialog_title">بث الفيديو إلى الشاشة أو التلفزيون</string>
+    <string name="cast_searching">جارٍ البحث عن أجهزة التلفزيون والشاشات القريبة…</string>
+    <string name="cast_connected">تم الاتصال وبدء البث بنجاح إلى %1$s</string>
+
+    <!-- Gestures & Backup -->
+    <string name="settings_section_gestures">التحكم بالإيماءات</string>
+    <string name="settings_enable_gestures">تفعيل إيماءات المشغل</string>
+    <string name="settings_volume_gesture">السحب للتحكم بالصوت</string>
+    <string name="settings_brightness_gesture">السحب للتحكم بالسطوع</string>
+    <string name="settings_double_tap_seek">النقر المزدوج للتقديم والتأخير</string>
+    <string name="settings_section_backup">النسخ الاحتياطي والاستعادة</string>
+    <string name="settings_export_backup">تصدير نسخة احتياطية (JSON)</string>
+    <string name="settings_import_backup">استعادة نسخة احتياطية (JSON)</string>
+    <string name="backup_success">تم تصدير النسخة الاحتياطية بنجاح</string>
+    <string name="restore_success">تم استعادة البيانات بنجاح</string>
+    <string name="backup_failed">فشل النسخ الاحتياطي أو الاستعادة</string>
+</resources>

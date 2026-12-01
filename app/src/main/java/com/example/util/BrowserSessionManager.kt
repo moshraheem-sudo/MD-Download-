@@ -100,7 +100,8 @@ object BrowserSessionManager {
 
     private fun loadFromPrefs(sp: SharedPreferences) {
         runCatching {
-            val cookiesJsonStr = sp.getString(KEY_DOMAIN_COOKIES, "{}") ?: "{}"
+            val rawCookies = sp.getString(KEY_DOMAIN_COOKIES, "{}") ?: "{}"
+            val cookiesJsonStr = SecurityGuard.decryptSensitive(rawCookies).ifBlank { "{}" }
             val root = JSONObject(cookiesJsonStr)
             val keys = root.keys()
             while (keys.hasNext()) {
@@ -119,7 +120,8 @@ object BrowserSessionManager {
             }
         }
         runCatching {
-            val accJsonStr = sp.getString(KEY_LOGGED_IN_ACCOUNTS, "{}") ?: "{}"
+            val rawAcc = sp.getString(KEY_LOGGED_IN_ACCOUNTS, "{}") ?: "{}"
+            val accJsonStr = SecurityGuard.decryptSensitive(rawAcc).ifBlank { "{}" }
             val root = JSONObject(accJsonStr)
             val keys = root.keys()
             while (keys.hasNext()) {
@@ -148,8 +150,8 @@ object BrowserSessionManager {
                 accRoot.put(domain, hint)
             }
             sp.edit()
-                .putString(KEY_DOMAIN_COOKIES, root.toString())
-                .putString(KEY_LOGGED_IN_ACCOUNTS, accRoot.toString())
+                .putString(KEY_DOMAIN_COOKIES, SecurityGuard.encryptSensitive(root.toString()))
+                .putString(KEY_LOGGED_IN_ACCOUNTS, SecurityGuard.encryptSensitive(accRoot.toString()))
                 .apply()
         }
     }

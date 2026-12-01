@@ -100,12 +100,14 @@ object MediaExtractor {
                 return@withContext TorrentEngine.extract(cleanUrl)
             }
 
-            // Normalize URL scheme
-            val validUrl = if (!cleanUrl.startsWith("http://", true) && !cleanUrl.startsWith("https://", true)) {
+            // Normalize URL scheme & enforce SSRF/scheme security guard
+            val candidateUrl = if (!cleanUrl.startsWith("http://", true) && !cleanUrl.startsWith("https://", true)) {
                 "https://$cleanUrl"
             } else {
                 cleanUrl
             }
+            val validUrl = com.example.util.SecurityGuard.sanitizeExternalUrl(candidateUrl)
+                ?: return@withContext Result.failure(IllegalArgumentException("رابط غير آمن أو غير صالح."))
 
             // 1. Facebook (Dedicated Multi-Strategy Engine behind Feature Flag)
             if (FacebookUrlResolver.isFacebookUrl(validUrl) || FACEBOOK_PATTERN.matcher(validUrl).find()) {

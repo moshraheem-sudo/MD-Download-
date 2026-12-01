@@ -33,4 +33,27 @@ class ExampleUnitTest {
     assertTrue(report.contains("Empty HLS playlist (HTTP 403)"))
     assertTrue(report.contains(testUrl))
   }
+
+  @Test
+  fun securityGuard_blocksUnsafeSchemesSsrfAndPathTraversal() {
+    assertNull(com.example.util.SecurityGuard.sanitizeExternalUrl("javascript:alert(1)"))
+    assertNull(com.example.util.SecurityGuard.sanitizeExternalUrl("file:///etc/passwd"))
+    assertNull(com.example.util.SecurityGuard.sanitizeExternalUrl("http://127.0.0.1:8080/admin"))
+    assertNull(com.example.util.SecurityGuard.sanitizeExternalUrl("http://192.168.1.1/"))
+    assertNull(com.example.util.SecurityGuard.sanitizeExternalUrl("http://169.254.169.254/latest/meta-data/"))
+
+    assertEquals(
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      com.example.util.SecurityGuard.sanitizeExternalUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+    )
+    assertEquals(
+      "magnet:?xt=urn:btih:123456",
+      com.example.util.SecurityGuard.sanitizeExternalUrl("magnet:?xt=urn:btih:123456")
+    )
+
+    val safeName = com.example.util.SecurityGuard.sanitizeFileName("../../secret/video:test?.mp4")
+    assertFalse(safeName.contains(".."))
+    assertFalse(safeName.contains("/"))
+    assertFalse(safeName.contains("\\"))
+  }
 }

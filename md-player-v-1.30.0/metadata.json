@@ -1,0 +1,8 @@
+{
+  "name": "Remix  MD Player v 1.30.0",
+  "description": "Professional high-performance Android media player powered by AndroidX Media3 with advanced gesture controls, subtitles, audio session, and library management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
