@@ -194,9 +194,24 @@ object FacebookMediaExtractionEngine {
         var lastFinalUrl = resolvedUrl
         var hadNetworkError = false
 
+        fun isRealFbPhotoUrl(url: String?): Boolean {
+            return !url.isNullOrBlank() &&
+                url.startsWith("http", true) &&
+                url.contains("scontent", true) &&
+                !url.contains("rsrc.php", true) &&
+                !url.contains("static.xx.fbcdn.net", true)
+        }
+
         fun mergePayload(p: FacebookParsedPayload) {
-            if (bestTitle.isNullOrBlank() && !p.title.isNullOrBlank()) bestTitle = p.title
-            if (bestThumbnail.isNullOrBlank() && !p.thumbnailUrl.isNullOrBlank()) bestThumbnail = p.thumbnailUrl
+            val existingTitleIsError = bestTitle.isNullOrBlank() ||
+                bestTitle!!.contains("Error Facebook", true) ||
+                bestTitle!!.contains("Log in", true)
+            if (existingTitleIsError && !p.title.isNullOrBlank()) bestTitle = p.title
+            if ((!isRealFbPhotoUrl(bestThumbnail) && !p.thumbnailUrl.isNullOrBlank()) ||
+                (isRealFbPhotoUrl(p.thumbnailUrl) && !isRealFbPhotoUrl(bestThumbnail))
+            ) {
+                bestThumbnail = p.thumbnailUrl
+            }
             if (bestDuration <= 0L && p.durationSeconds > 0L) bestDuration = p.durationSeconds
             if (bestPublisherName.isNullOrBlank() && !p.publisherName.isNullOrBlank()) bestPublisherName = p.publisherName
             if (bestPublisherId.isNullOrBlank() && !p.publisherId.isNullOrBlank()) bestPublisherId = p.publisherId
@@ -258,8 +273,13 @@ object FacebookMediaExtractionEngine {
             phase2Results.forEach { consumeFetch(it) }
         }
 
-        // Phase 2b: OpenGraph crawler fetch (extracts public Facebook photo posts like /share/p/... when desktop/mobile return JS redirect)
-        if (hdUrls.isEmpty() && sdUrls.isEmpty() && dashVideoTracks.isEmpty() && bestThumbnail.isNullOrBlank()) {
+        // Phase 2b: OpenGraph crawler fetch ONLY for photo/post links (e.g. /share/p/, /posts/, /photo/) — never for /share/v/ or /reel/
+        val isExplicitVideoUrl = rawUrl.contains("/share/v/", true) ||
+            rawUrl.contains("/reel/", true) ||
+            rawUrl.contains("/watch", true) ||
+            resolvedUrl.contains("/reel/", true) ||
+            resolvedUrl.contains("/watch", true)
+        if (!isExplicitVideoUrl && hdUrls.isEmpty() && sdUrls.isEmpty() && dashVideoTracks.isEmpty() && !isRealFbPhotoUrl(bestThumbnail)) {
             val botUa = "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)"
             val ogTarget = if (rawUrl.contains("/share/", true)) rawUrl else resolvedUrl
             consumeFetch(fetchPage(ogTarget, botUa))
@@ -283,12 +303,12 @@ object FacebookMediaExtractionEngine {
             durationSeconds = bestDuration
         ).toMutableList()
 
-        // Photo Post fallback layer: if no video stream was found, offer high-res Facebook photo (JPG)
+        // Photo Post fallback layer: only for real post photos (never for explicit video URLs or Facebook static error icons)
         val thumbCandidate = bestThumbnail
-        if (formats.isEmpty() && !thumbCandidate.isNullOrBlank() &&
-            thumbCandidate.startsWith("http", true) &&
-            (thumbCandidate.contains("scontent", true) || thumbCandidate.contains("fbcdn.net", true))
-        ) {
+        val isErrorTitle = bestTitle?.let {
+            it.contains("Error Facebook", true) || it.contains("Log in", true) || it.contains("يرجى زيارة فيسبوك", true)
+        } == true
+        if (!isExplicitVideoUrl && !isErrorTitle && formats.isEmpty() && isRealFbPhotoUrl(thumbCandidate)) {
             formats.add(
                 MediaFormatOption(
                     formatId = "fb_photo_hd",
@@ -297,7 +317,7 @@ object FacebookMediaExtractionEngine {
                     resolutionOrQuality = "Original Photo",
                     containerFormat = "jpg",
                     estimatedSizeBytes = 1_800_000L,
-                    streamUrl = thumbCandidate,
+                    streamUrl = thumbCandidate!!,
                     hasAudio = false,
                     hasVideo = false
                 )
