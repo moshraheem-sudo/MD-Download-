@@ -197,10 +197,28 @@ class QuickShareActivity : ComponentActivity() {
     }
 
     private fun extractSharedUrl(intent: Intent?): String {
-        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+        if (intent == null) return ""
+        if (intent.action == Intent.ACTION_SEND) {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
             if (!sharedText.isNullOrBlank()) {
                 return MediaExtractor.sanitizeAndExtractUrl(sharedText)
+            }
+            @Suppress("DEPRECATION")
+            val streamUri = intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)
+            if (streamUri != null && streamUri.toString().startsWith("http", true)) {
+                return streamUri.toString()
+            }
+        } else if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            val textList = intent.getStringArrayListExtra(Intent.EXTRA_TEXT)
+            val firstText = textList?.firstOrNull { it.isNotBlank() }
+            if (!firstText.isNullOrBlank()) {
+                return MediaExtractor.sanitizeAndExtractUrl(firstText)
+            }
+            @Suppress("DEPRECATION")
+            val uris = intent.getParcelableArrayListExtra<android.net.Uri>(Intent.EXTRA_STREAM)
+            val firstHttp = uris?.firstOrNull { it.toString().startsWith("http", true) }
+            if (firstHttp != null) {
+                return firstHttp.toString()
             }
         }
         return ""

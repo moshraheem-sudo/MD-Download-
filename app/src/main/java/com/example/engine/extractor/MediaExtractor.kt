@@ -9,6 +9,7 @@ import com.example.engine.extractor.facebook.FacebookUrlResolver
 import com.example.engine.extractor.instagram.InstagramUnifiedMediaEngine
 import com.example.engine.extractor.okru.OdnoklassnikiMediaExtractionEngine
 import com.example.engine.extractor.okru.OdnoklassnikiUrlResolver
+import com.example.engine.extractor.universal.UniversalMediaExtractionEngine
 import com.example.engine.torrent.TorrentEngine
 import com.example.engine.torrent.TorrentParser
 import com.example.util.FeatureFlags
@@ -200,7 +201,15 @@ object MediaExtractor {
                 }
             }
 
-            // 8. Direct media stream probe (Direct media files e.g. .mp4, .mp3, .m4a, .webm)
+            // 9. Universal Extractor Registry (Reddit, Vimeo, Archive.org, Wikimedia, VK, Rumble, SoundCloud, Bilibili, Tumblr, Snapchat)
+            if (FeatureFlags.isUniversalRegistryEnabled()) {
+                val registryResult = UniversalMediaExtractionEngine.extractWithRegistry(validUrl)
+                if (registryResult != null && registryResult.isSuccess) {
+                    return@withContext registryResult
+                }
+            }
+
+            // 10. Direct media stream probe (Direct media files e.g. .mp4, .mp3, .m4a, .webm, .jpg)
             val directResult = probeGenericMedia(validUrl)
             if (directResult.isSuccess) {
                 return@withContext directResult

@@ -727,25 +727,45 @@ fun HomeScreen(
             }
         }
 
-        // Inline Media Analysis Result Card
+        // Inline Media Analysis Result Card (Unified with UniversalMediaOptionsContent)
         if (analysisMeta != null) {
             item {
-                HomeAnalysisResultCard(
-                    meta = analysisMeta!!,
-                    selectedFormat = selectedFormat,
-                    selectedMediaType = selectedMediaType,
-                    customFileName = customFileName,
-                    onSelectFormat = { viewModel.selectFormat(it) },
-                    onSelectMediaType = { viewModel.setMediaType(it) },
-                    onFileNameChange = { viewModel.setCustomFileName(it) },
-                    onStartDownload = {
-                        viewModel.queueDownload(selectedFormat, customFileName)
-                        Toast.makeText(context, context.getString(R.string.toast_download_started), Toast.LENGTH_SHORT).show()
-                    },
-                    onDismiss = {
-                        viewModel.clearAnalysis()
-                    }
-                )
+                val meta = analysisMeta!!
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_analysis_result_card"),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                ) {
+                    com.example.ui.components.UniversalMediaOptionsContent(
+                        metadata = meta,
+                        onDownloadSingle = { fmt ->
+                            viewModel.queueDownload(fmt, customFileName.ifBlank { meta.title })
+                            Toast.makeText(context, context.getString(R.string.toast_download_started), Toast.LENGTH_SHORT).show()
+                        },
+                        onDownloadBatchImages = { imgs ->
+                            for (imgFmt in imgs) {
+                                viewModel.queueDirectDownload(
+                                    title = "${meta.title.ifBlank { "Photo" }}_${imgFmt.formatId}",
+                                    sourceUrl = meta.url,
+                                    streamUrl = imgFmt.streamUrl,
+                                    mediaType = MediaType.IMAGE,
+                                    quality = imgFmt.resolutionOrQuality,
+                                    containerFormat = imgFmt.containerFormat,
+                                    thumbnailUrl = meta.thumbnailUrl,
+                                    estimatedSizeBytes = imgFmt.estimatedSizeBytes
+                                )
+                            }
+                            viewModel.clearAnalysis()
+                            Toast.makeText(context, context.getString(R.string.toast_download_started), Toast.LENGTH_SHORT).show()
+                        },
+                        onDismiss = {
+                            viewModel.clearAnalysis()
+                        }
+                    )
+                }
             }
         }
     }

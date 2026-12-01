@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -112,6 +114,16 @@ fun UniversalMediaOptionsContent(
             )
         }
         baseImages
+    }
+
+    var activeTab by remember(metadata) {
+        mutableStateOf(
+            when {
+                videoFormats.isEmpty() && imageFormats.isNotEmpty() -> 3 // الصور
+                videoFormats.isEmpty() && audioFormats.isNotEmpty() -> 2 // الصوتيات
+                else -> 0 // الكل
+            }
+        )
     }
 
     var selectedFormat by remember(metadata) {
@@ -207,18 +219,48 @@ fun UniversalMediaOptionsContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         HorizontalDivider()
         Spacer(modifier = Modifier.height(6.dp))
+
+        // 4 Fixed Category Tabs: All / Videos / Audio / Images
+        val tabDefs = listOf(
+            Triple(0, "${stringResource(R.string.tab_all)} (${videoFormats.size + audioFormats.size + imageFormats.size})", true),
+            Triple(1, "${stringResource(R.string.filter_video)} (${videoFormats.size})", videoFormats.isNotEmpty()),
+            Triple(2, "${stringResource(R.string.filter_audio)} (${audioFormats.size})", audioFormats.isNotEmpty()),
+            Triple(3, "${stringResource(R.string.filter_image)} (${imageFormats.size})", imageFormats.isNotEmpty())
+        )
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            items(tabDefs) { (tabIdx, tabLabel, enabled) ->
+                FilterChip(
+                    selected = activeTab == tabIdx,
+                    onClick = { activeTab = tabIdx },
+                    enabled = enabled,
+                    modifier = Modifier.height(28.dp),
+                    label = {
+                        Text(
+                            text = tabLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
 
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 320.dp),
+                .heightIn(max = 300.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             // Section 1: Video
-            if (videoFormats.isNotEmpty()) {
+            if ((activeTab == 0 || activeTab == 1) && videoFormats.isNotEmpty()) {
                 item {
                     SectionLabel(title = stringResource(R.string.type_video))
                 }
@@ -232,7 +274,7 @@ fun UniversalMediaOptionsContent(
             }
 
             // Section 2: Audio
-            if (audioFormats.isNotEmpty()) {
+            if ((activeTab == 0 || activeTab == 2) && audioFormats.isNotEmpty()) {
                 item {
                     SectionLabel(title = stringResource(R.string.type_audio))
                 }
@@ -246,7 +288,7 @@ fun UniversalMediaOptionsContent(
             }
 
             // Section 3: Images (with Carousel multi-select & preview when >1 photo)
-            if (imageFormats.isNotEmpty()) {
+            if ((activeTab == 0 || activeTab == 3) && imageFormats.isNotEmpty()) {
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
