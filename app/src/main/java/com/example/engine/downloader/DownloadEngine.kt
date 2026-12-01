@@ -793,13 +793,33 @@ class DownloadEngine(
                 throw IllegalStateException("Empty HLS playlist")
             }
 
-            // If master playlist, pick first variant stream
+            // If master playlist, pick best variant matching quality (skipping I-FRAME-STREAM-INF)
             var mediaPlaylistUrl = playlistUrl
             var mediaPlaylistBody = playlistBody
             if (playlistBody.contains("#EXT-X-STREAM-INF", ignoreCase = true)) {
-                val variantLine = playlistBody.lines().firstOrNull { it.isNotBlank() && !it.startsWith("#") }?.trim()
-                if (!variantLine.isNullOrBlank()) {
-                    mediaPlaylistUrl = resolveHlsUrl(playlistUrl, variantLine)
+                val lines = playlistBody.lines()
+                var bestVariantUrl: String? = null
+                var bestBandwidth = -1L
+                val desiredHeight = Regex("""(\d{3,4})""").find(currentItem.quality)?.groupValues?.get(1)?.toIntOrNull()
+                for (i in lines.indices) {
+                    val line = lines[i].trim()
+                    if (line.startsWith("#EXT-X-STREAM-INF:", ignoreCase = true)) {
+                        val nextUrl = lines.drop(i + 1).firstOrNull { it.isNotBlank() && !it.startsWith("#") }?.trim()
+                            ?: continue
+                        val bw = Regex("""BANDWIDTH=(\d+)""").find(line)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+                        val h = Regex("""RESOLUTION=\d+x(\d+)""").find(line)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                        if (desiredHeight != null && h == desiredHeight) {
+                            bestVariantUrl = nextUrl
+                            break
+                        }
+                        if (bw > bestBandwidth) {
+                            bestBandwidth = bw
+                            bestVariantUrl = nextUrl
+                        }
+                    }
+                }
+                if (!bestVariantUrl.isNullOrBlank()) {
+                    mediaPlaylistUrl = resolveHlsUrl(playlistUrl, bestVariantUrl)
                     val varReq = playlistReq.newBuilder().url(mediaPlaylistUrl).build()
                     val varResp = httpClient.newCall(varReq).execute()
                     mediaPlaylistBody = if (varResp.isSuccessful) varResp.body?.string().orEmpty() else ""
@@ -808,10 +828,16 @@ class DownloadEngine(
             }
 
             val basePrefix = mediaPlaylistUrl
-            val segments = mediaPlaylistBody.lines()
+            val segments = mutableListOf<String>()
+            // Prepend fMP4 init segment (#EXT-X-MAP:URI="...") if present
+            Regex("""#EXT-X-MAP:URI=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+                .find(mediaPlaylistBody)?.groupValues?.getOrNull(1)?.let { initUri ->
+                    segments.add(resolveHlsUrl(basePrefix, initUri))
+                }
+            mediaPlaylistBody.lines()
                 .map { it.trim() }
                 .filter { it.isNotBlank() && !it.startsWith("#") }
-                .map { resolveHlsUrl(basePrefix, it) }
+                .forEach { segments.add(resolveHlsUrl(basePrefix, it)) }
 
             if (segments.isEmpty()) {
                 throw IllegalStateException("No media segments found in HLS playlist")

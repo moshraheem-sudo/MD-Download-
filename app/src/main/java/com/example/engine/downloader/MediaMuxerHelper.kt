@@ -140,11 +140,21 @@ object MediaMuxerHelper {
                 runCatching { retriever.release() }
             }
         } catch (_: RuntimeException) {
-            // Corrupt or unplayable file on Android device
-            false
+            // Some devices' MediaMetadataRetriever throws on raw MPEG-TS HLS streams named .mp4;
+            // accept valid MPEG-TS (0x47 sync byte) or MP4 ftyp if file is substantial, reject corrupt files.
+            file.length() >= 8192L && isMpegTsOrMp4(header, readCount)
         } catch (_: Throwable) {
             hasValidContainerSignature(header, readCount)
         }
+    }
+
+    private fun isMpegTsOrMp4(header: ByteArray, length: Int): Boolean {
+        if (length < 12) return false
+        if (header[0] == 0x47.toByte()) return true
+        return header[4] == 'f'.code.toByte() &&
+            header[5] == 't'.code.toByte() &&
+            header[6] == 'y'.code.toByte() &&
+            header[7] == 'p'.code.toByte()
     }
 
     fun hasValidContainerSignature(header: ByteArray, length: Int): Boolean {
@@ -163,6 +173,10 @@ object MediaMuxerHelper {
             header[2] == 0xDF.toByte() &&
             header[3] == 0xA3.toByte()
         ) {
+            return true
+        }
+        // MPEG-TS (HLS segments): 0x47 sync byte at offset 0
+        if (header[0] == 0x47.toByte()) {
             return true
         }
         // MP3: "ID3" or MPEG frame sync 0xFF 0xFB/0xF3/0xF2

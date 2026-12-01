@@ -90,14 +90,13 @@ fun DownloadsScreen(
     val tabs = listOf(
         stringResource(R.string.tab_all) to allDownloads.size,
         stringResource(R.string.tab_active) to activeDownloads.size,
-        stringResource(R.string.tab_completed) to completedDownloads.size,
         stringResource(R.string.tab_failed) to failedDownloads.size
     )
 
-    val currentList = when (currentTab) {
+    val safeTab = currentTab.coerceIn(0, tabs.lastIndex)
+    val currentList = when (safeTab) {
         1 -> activeDownloads
-        2 -> completedDownloads
-        3 -> failedDownloads
+        2 -> failedDownloads
         else -> allDownloads
     }
 
@@ -139,14 +138,14 @@ fun DownloadsScreen(
 
         // Tab Row
         TabRow(
-            selectedTabIndex = currentTab,
+            selectedTabIndex = safeTab,
             containerColor = MaterialTheme.colorScheme.background,
             contentColor = MaterialTheme.colorScheme.primary,
             modifier = Modifier.fillMaxWidth()
         ) {
             tabs.forEachIndexed { index, (title, count) ->
                 Tab(
-                    selected = currentTab == index,
+                    selected = safeTab == index,
                     onClick = { viewModel.setDownloadsTab(index) },
                     text = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -154,7 +153,7 @@ fun DownloadsScreen(
                                 text = title,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 12.sp,
-                                    fontWeight = if (currentTab == index) FontWeight.Bold else FontWeight.Normal
+                                    fontWeight = if (safeTab == index) FontWeight.Bold else FontWeight.Normal
                                 ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -163,7 +162,7 @@ fun DownloadsScreen(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
-                                    color = if (currentTab == index) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+                                    color = if (safeTab == index) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
                                 ) {
                                     Text(
                                         text = count.toString(),
