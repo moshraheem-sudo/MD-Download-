@@ -6,6 +6,9 @@ import com.example.data.model.MediaType
 import com.example.util.BrowserSessionManager
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -52,8 +55,8 @@ object FacebookMediaExtractionEngine {
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(18, TimeUnit.SECONDS)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
             .cookieJar(BrowserSessionManager.persistentCookieJar)
             .followRedirects(true)
             .followSslRedirects(true)
@@ -163,54 +166,16 @@ object FacebookMediaExtractionEngine {
         rawUrl: String,
         normalizedUrl: String
     ): Result<MediaMetadata> {
-        val maxAttempts = 2
-        var lastException: Throwable? = null
-
-        for (attempt in 1..maxAttempts) {
-            val res = runMultiStrategyExtraction(rawUrl, normalizedUrl)
-            if (res.isSuccess) return res
-
-            val ex = res.exceptionOrNull()
-            lastException = ex
-
-            // Do not retry deterministic non-transient failures
-            if (ex is FacebookExtractionException) {
-                when (ex.errorType) {
-                    FacebookErrorType.INVALID_URL,
-                    FacebookErrorType.LOGIN_REQUIRED_OR_PRIVATE,
-                    FacebookErrorType.CONTENT_UNAVAILABLE -> return res
-                    FacebookErrorType.RATE_LIMITED,
-                    FacebookErrorType.NETWORK_ERROR,
-                    FacebookErrorType.PARSE_ERROR,
-                    FacebookErrorType.NO_PUBLIC_MEDIA_FOUND -> {
-                        if (attempt < maxAttempts) {
-                            delay(500L * attempt)
-                        }
-                    }
-                }
-            } else if (ex is IOException && attempt < maxAttempts) {
-                delay(500L * attempt)
-            } else {
-                return res
-            }
-        }
-
-        return Result.failure(
-            lastException ?: FacebookExtractionException(
-                errorType = FacebookErrorType.PARSE_ERROR,
-                userMessageEn = "Unable to extract Facebook video.",
-                userMessageAr = "تعذر استخراج فيديو فيسبوك حالياً."
-            )
-        )
+        return runMultiStrategyExtraction(rawUrl, normalizedUrl)
     }
 
-    private fun runMultiStrategyExtraction(
+    private suspend fun runMultiStrategyExtraction(
         rawUrl: String,
         normalizedUrl: String
-    ): Result<MediaMetadata> {
+    ): Result<MediaMetadata> = coroutineScope {
         // Step 1: Resolve shortlinks & share redirects (fb.watch, share/v, share/r, share/p)
         val urlInfo = FacebookUrlResolver.resolveRedirects(normalizedUrl, httpClient)
-        var resolvedUrl = urlInfo.canonicalUrl
+        val resolvedUrl = urlInfo.canonicalUrl
         var videoId = urlInfo.videoId
 
         var bestTitle: String? = null
@@ -246,73 +211,54 @@ object FacebookMediaExtractionEngine {
             dashAudioTracks.addAll(p.dashAudioTracks)
         }
 
-        fun fetchAndMerge(targetUrl: String, userAgent: String, extraHeaders: Map<String, String> = emptyMap()): Boolean {
-            val fetch = fetchPage(targetUrl, userAgent, extraHeaders)
+        fun consumeFetch(fetch: PageFetchResult) {
             if (fetch.networkError) {
                 hadNetworkError = true
-                return false
+                return
             }
             lastHttpCode = fetch.httpCode
             lastFinalUrl = fetch.finalUrl
             if (fetch.html.isNotBlank()) {
                 lastHtml = fetch.html
-                val payload = FacebookDashAndMetadataParser.parseHtml(fetch.html)
-                mergePayload(payload)
+                mergePayload(FacebookDashAndMetadataParser.parseHtml(fetch.html))
             }
-            return (hdUrls.isNotEmpty() || sdUrls.isNotEmpty() || dashVideoTracks.isNotEmpty())
         }
 
-        // Strategy 1: Official Facebook Video Plugin & Embed
+        // Phase 1 (Parallel): Official Plugin Embed + facebookexternalhit/1.1 (fast ~1-2s)
         val encodedTarget = URLEncoder.encode(resolvedUrl, StandardCharsets.UTF_8.name())
-        val embedEndpoints = mutableListOf("https://www.facebook.com/plugins/video.php?href=$encodedTarget")
-        if (videoId.isNotBlank()) {
-            embedEndpoints.add("https://www.facebook.com/video/embed?video_id=$videoId")
-            embedEndpoints.add("https://www.facebook.com/plugins/video.php?href=https%3A%2F%2Fwww.facebook.com%2Fwatch%2F%3Fv%3D$videoId")
-        }
-        for (ep in embedEndpoints) {
-            fetchAndMerge(ep, DESKTOP_UA)
-            if ((hdUrls.isNotEmpty() || dashVideoTracks.isNotEmpty()) && !bestTitle.isNullOrBlank()) break
+        val primaryPluginUrl = if (videoId.isNotBlank()) {
+            "https://www.facebook.com/plugins/video.php?href=https%3A%2F%2Fwww.facebook.com%2Fwatch%2F%3Fv%3D$videoId"
+        } else {
+            "https://www.facebook.com/plugins/video.php?href=$encodedTarget"
         }
 
-        // Strategy 2: facebookexternalhit/1.1 (OpenGraph + JSON-LD + og:video)
-        if (hdUrls.isEmpty() || bestTitle.isNullOrBlank() || bestThumbnail.isNullOrBlank()) {
-            fetchAndMerge(resolvedUrl, EXTERNAL_HIT_UA)
-        }
+        val phase1Results = listOf(
+            async(Dispatchers.IO) { fetchPage(primaryPluginUrl, DESKTOP_UA) },
+            async(Dispatchers.IO) { fetchPage(resolvedUrl, EXTERNAL_HIT_UA) }
+        ).awaitAll()
+        phase1Results.forEach { consumeFetch(it) }
 
-        // Strategy 3: Desktop Web (www.facebook.com / watch / reel) for full DASH & Relay JSON
-        if (hdUrls.isEmpty() && dashVideoTracks.isEmpty()) {
-            val desktopCandidates = mutableListOf(resolvedUrl)
-            if (videoId.isNotBlank()) {
-                desktopCandidates.add("https://www.facebook.com/watch/?v=$videoId")
-                desktopCandidates.add("https://www.facebook.com/reel/$videoId")
+        // Phase 2 (Parallel): Desktop Watch/Reel + mbasic (only if Phase 1 didn't yield streams)
+        if (hdUrls.isEmpty() && sdUrls.isEmpty() && dashVideoTracks.isEmpty()) {
+            val desktopTarget = if (videoId.isNotBlank()) "https://www.facebook.com/watch/?v=$videoId" else resolvedUrl
+            val mbasicTarget = if (videoId.isNotBlank()) {
+                "https://mbasic.facebook.com/watch/?v=$videoId"
+            } else {
+                resolvedUrl.replace("www.facebook.com", "mbasic.facebook.com").replace("web.facebook.com", "mbasic.facebook.com")
             }
             val desktopHeaders = mapOf(
                 "Sec-Fetch-Dest" to "document",
                 "Sec-Fetch-Mode" to "navigate",
                 "Sec-Fetch-Site" to "none"
             )
-            for (cand in desktopCandidates.distinct()) {
-                if (fetchAndMerge(cand, DESKTOP_UA, desktopHeaders)) break
-            }
+            val phase2Results = listOf(
+                async(Dispatchers.IO) { fetchPage(desktopTarget, DESKTOP_UA, desktopHeaders) },
+                async(Dispatchers.IO) { fetchPage(mbasicTarget, MOBILE_UA) }
+            ).awaitAll()
+            phase2Results.forEach { consumeFetch(it) }
         }
 
-        // Strategy 4: Mobile & mbasic (mbasic.facebook.com / m.facebook.com)
-        if (hdUrls.isEmpty() && sdUrls.isEmpty() && dashVideoTracks.isEmpty()) {
-            val mobileCandidates = mutableListOf<String>()
-            if (videoId.isNotBlank()) {
-                mobileCandidates.add("https://mbasic.facebook.com/watch/?v=$videoId")
-                mobileCandidates.add("https://m.facebook.com/watch/?v=$videoId")
-                mobileCandidates.add("https://mbasic.facebook.com/video/playback/?id=$videoId")
-            }
-            mobileCandidates.add(resolvedUrl.replace("www.facebook.com", "mbasic.facebook.com").replace("web.facebook.com", "mbasic.facebook.com"))
-            mobileCandidates.add(resolvedUrl.replace("www.facebook.com", "m.facebook.com").replace("web.facebook.com", "m.facebook.com"))
-
-            for (mUrl in mobileCandidates.distinct()) {
-                if (fetchAndMerge(mUrl, MOBILE_UA)) break
-            }
-        }
-
-        // Strategy 5: Public Cobalt fallback (only when local strategies found no stream and no login/private wall was seen)
+        // Phase 3: Public Cobalt fallback (only when local strategies found no stream and no login/private wall was seen)
         val preliminaryError = FacebookDashAndMetadataParser.classifyFailure(lastHttpCode, lastHtml, lastFinalUrl)
         if (hdUrls.isEmpty() && sdUrls.isEmpty() && dashVideoTracks.isEmpty() &&
             preliminaryError != FacebookErrorType.LOGIN_REQUIRED_OR_PRIVATE &&
@@ -336,7 +282,7 @@ object FacebookMediaExtractionEngine {
             } else {
                 FacebookDashAndMetadataParser.classifyFailure(lastHttpCode, lastHtml, lastFinalUrl)
             }
-            return Result.failure(buildExceptionForType(errorType))
+            return@coroutineScope Result.failure(buildExceptionForType(errorType))
         }
 
         val finalTitle = bestTitle?.takeIf { it.isNotBlank() }
@@ -344,7 +290,7 @@ object FacebookMediaExtractionEngine {
 
         val finalAuthor = bestPublisherName?.takeIf { it.isNotBlank() } ?: "Facebook"
 
-        return Result.success(
+        Result.success(
             MediaMetadata(
                 url = rawUrl,
                 title = finalTitle,

@@ -10,7 +10,7 @@ import org.json.JSONObject
 object OdnoklassnikiMetadataParser {
 
     fun decodeHtmlEntities(input: String): String {
-        return input
+        var result = input
             .replace("&amp;", "&")
             .replace("&quot;", "\"")
             .replace("&#039;", "'")
@@ -18,7 +18,13 @@ object OdnoklassnikiMetadataParser {
             .replace("&#x27;", "'")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
-            .trim()
+        result = Regex("""&#x([0-9a-fA-F]+);""").replace(result) { m ->
+            m.groupValues[1].toIntOrNull(16)?.toChar()?.toString() ?: m.value
+        }
+        result = Regex("""&#(\d+);""").replace(result) { m ->
+            m.groupValues[1].toIntOrNull()?.toChar()?.toString() ?: m.value
+        }
+        return result.trim()
     }
 
     fun cleanEscapedUrl(raw: String?): String? {

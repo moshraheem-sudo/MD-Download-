@@ -459,35 +459,59 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
                 val newId = repository.insert(downloadItem)
                 downloadEngine.startDownload(newId)
             } else {
-                val encoded = java.net.URLEncoder.encode(pageUrl, "UTF-8")
-                val fmtParam = when {
-                    isAudio -> "128"
-                    digits in listOf("1080", "720", "480", "360", "240", "144", "120") -> digits
-                    else -> "720"
+                // Check sniffed streams detected by BrowserScreen before failing (never use dead loader.to)
+                val sniffedMatch = _detectedMediaList.value.firstOrNull {
+                    it.pageUrl == pageUrl && it.streamUrl.startsWith("http", true)
+                } ?: _detectedMediaList.value.firstOrNull {
+                    it.streamUrl.startsWith("http", true)
                 }
-                val qualityLabel = if (isAudio) "Audio MP3 ($preferredQuality)" else "${fmtParam}p MP4"
                 val isYtPage = pageUrl.contains("youtube.com", ignoreCase = true) ||
                         pageUrl.contains("youtu.be", ignoreCase = true)
-                val fallbackStreamUrl = if (isYtPage) {
-                    "https://savetube.vip/resolve?cdn=cdn401.savetube.vip&key=&type=${if (isAudio) "audio" else "video"}&quality=$fmtParam&url=$encoded"
+                if (sniffedMatch != null) {
+                    val downloadItem = MediaDownload(
+                        title = fallbackTitle.ifBlank { sniffedMatch.title.ifBlank { "Media Download" } },
+                        sourceUrl = pageUrl,
+                        downloadUrl = sniffedMatch.streamUrl,
+                        mediaType = if (isAudio) MediaType.AUDIO else MediaType.VIDEO,
+                        quality = if (isAudio) "Audio MP3 ($preferredQuality)" else preferredQuality,
+                        containerFormat = if (isAudio) "mp3" else "mp4",
+                        thumbnailUrl = null,
+                        totalBytes = sniffedMatch.estimatedSize,
+                        downloadedBytes = 0L,
+                        progressPercent = 0,
+                        status = DownloadStatus.QUEUED
+                    )
+                    val newId = repository.insert(downloadItem)
+                    downloadEngine.startDownload(newId)
+                } else if (isYtPage) {
+                    val encoded = java.net.URLEncoder.encode(pageUrl, "UTF-8")
+                    val fmtParam = when {
+                        isAudio -> "128"
+                        digits in listOf("1080", "720", "480", "360", "240", "144", "120") -> digits
+                        else -> "720"
+                    }
+                    val fallbackStreamUrl =
+                        "https://savetube.vip/resolve?cdn=cdn401.savetube.vip&key=&type=${if (isAudio) "audio" else "video"}&quality=$fmtParam&url=$encoded"
+                    val downloadItem = MediaDownload(
+                        title = fallbackTitle.ifBlank { "YouTube Video" },
+                        sourceUrl = pageUrl,
+                        downloadUrl = fallbackStreamUrl,
+                        mediaType = if (isAudio) MediaType.AUDIO else MediaType.VIDEO,
+                        quality = if (isAudio) "Audio MP3 ($preferredQuality)" else "${fmtParam}p MP4",
+                        containerFormat = if (isAudio) "mp3" else "mp4",
+                        thumbnailUrl = null,
+                        totalBytes = if (isAudio) 4_000_000L else 18_000_000L,
+                        downloadedBytes = 0L,
+                        progressPercent = 0,
+                        status = DownloadStatus.QUEUED
+                    )
+                    val newId = repository.insert(downloadItem)
+                    downloadEngine.startDownload(newId)
                 } else {
-                    "https://loader.to/ajax/download.php?format=${if (isAudio) "mp3" else fmtParam}&url=$encoded"
+                    _analysisError.value = result.exceptionOrNull()?.localizedMessage
+                        ?: "تعذر استخراج رابط التحميل المباشر من هذه الصفحة."
+                    return@launch
                 }
-                val downloadItem = MediaDownload(
-                    title = fallbackTitle.ifBlank { "Media Download" },
-                    sourceUrl = pageUrl,
-                    downloadUrl = fallbackStreamUrl,
-                    mediaType = if (isAudio) MediaType.AUDIO else MediaType.VIDEO,
-                    quality = qualityLabel,
-                    containerFormat = if (isAudio) "mp3" else "mp4",
-                    thumbnailUrl = null,
-                    totalBytes = if (isAudio) 4_000_000L else 18_000_000L,
-                    downloadedBytes = 0L,
-                    progressPercent = 0,
-                    status = DownloadStatus.QUEUED
-                )
-                val newId = repository.insert(downloadItem)
-                downloadEngine.startDownload(newId)
             }
 
             _currentScreen.value = AppNavScreen.DOWNLOADS

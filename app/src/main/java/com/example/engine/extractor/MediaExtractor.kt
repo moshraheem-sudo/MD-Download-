@@ -66,6 +66,10 @@ object MediaExtractor {
         "(?:https?://)?(?:www\\.|[a-z]{2}\\.)?(?:pinterest\\.[a-z.]+|pin\\.it)/(?:pin/)?([A-Za-z0-9_-]+)"
     )
 
+    private val DAILYMOTION_PATTERN = Pattern.compile(
+        "(?:https?://)?(?:www\\.|m\\.)?(?:dailymotion\\.com/(?:embed/)?video/|dai\\.ly/)([a-zA-Z0-9]+)"
+    )
+
     fun sanitizeAndExtractUrl(input: String): String {
         val trimmed = input.trim()
         val matcher = Pattern.compile("https?://[a-zA-Z0-9.-]+(?:/[^\\s\"'<>{}|\\[\\]^`]*)?").matcher(trimmed)
@@ -158,7 +162,18 @@ object MediaExtractor {
                 }
             }
 
-            // 7. YouTube (videos, shorts, youtu.be, music)
+            // 7. Dailymotion (dailymotion.com/video/..., dai.ly/...)
+            if (DAILYMOTION_PATTERN.matcher(validUrl).find() ||
+                validUrl.contains("dailymotion.com", true) ||
+                validUrl.contains("dai.ly", true)
+            ) {
+                val dmResult = extractDailymotion(validUrl)
+                if (dmResult.isSuccess) {
+                    return@withContext dmResult
+                }
+            }
+
+            // 8. YouTube (videos, shorts, youtu.be, music)
             val ytMatcher = YOUTUBE_PATTERN.matcher(validUrl)
             if (ytMatcher.find() || validUrl.contains("youtube.com", true) || validUrl.contains("youtu.be", true)) {
                 val matcher = YOUTUBE_PATTERN.matcher(validUrl)
@@ -789,7 +804,7 @@ object MediaExtractor {
                         val encodedVars = URLEncoder.encode(variablesJson, StandardCharsets.UTF_8.toString())
                         val postBody = "av=0&__d=www&__user=0&__a=1&variables=$encodedVars&doc_id=$docId"
 
-                        val req = Request.Builder()
+                        val reqBuilder = Request.Builder()
                             .url("https://www.instagram.com/graphql/query")
                             .header("Accept", "*/*")
                             .header("Content-Type", "application/x-www-form-urlencoded")
@@ -799,7 +814,10 @@ object MediaExtractor {
                             .header("X-CSRFToken", "missing")
                             .header("Referer", "https://www.instagram.com/reel/$code/")
                             .post(postBody.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
-                            .build()
+                        com.example.util.BrowserSessionManager.getCookieHeaderForUrl(url)?.let { cookie ->
+                            reqBuilder.header("Cookie", cookie)
+                        }
+                        val req = reqBuilder.build()
 
                         val resp = httpClient.newCall(req).execute()
                         if (resp.isSuccessful) {
@@ -953,6 +971,7 @@ object MediaExtractor {
                 val candidatePages = listOf(
                     "https://www.instagram.com/reel/$code/embed/captioned/" to DESKTOP_USER_AGENT,
                     "https://www.instagram.com/p/$code/embed/captioned/" to DESKTOP_USER_AGENT,
+                    "https://ddinstagram.com/reel/$code" to "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)",
                     "https://vxinstagram.com/reel/$code" to "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)",
                     "https://vxinstagram.com/p/$code" to "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)",
                     "https://instagramez.com/reel/$code" to "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)"
@@ -1147,7 +1166,40 @@ object MediaExtractor {
                         thumbUrl = video.optString("thumbnail_url")
                         val duration = video.optLong("duration", 30L)
 
-                        if (streamUrl.isNotBlank()) {
+                        val variants = video.optJSONArray("variants")
+                        if (variants != null && variants.length() > 0) {
+                            val mp4Variants = mutableListOf<Pair<Int, String>>()
+                            for (vi in 0 until variants.length()) {
+                                val vObj = variants.optJSONObject(vi) ?: continue
+                                val cType = vObj.optString("content_type")
+                                val vUrl = vObj.optString("url")
+                                val bitrate = vObj.optInt("bitrate", 0)
+                                if (cType.contains("mp4", true) && vUrl.startsWith("http", true)) {
+                                    mp4Variants.add(bitrate to vUrl)
+                                }
+                            }
+                            mp4Variants.sortedByDescending { it.first }.forEachIndexed { idx, (bitrate, vUrl) ->
+                                val qLabel = when {
+                                    idx == 0 && bitrate >= 1_500_000 -> "1080p FHD"
+                                    bitrate >= 800_000 -> "720p HD"
+                                    bitrate >= 400_000 -> "480p"
+                                    else -> "360p"
+                                }
+                                formatsList.add(
+                                    MediaFormatOption(
+                                        formatId = "tw_video_$idx",
+                                        mediaType = MediaType.VIDEO,
+                                        label = "$qLabel MP4",
+                                        resolutionOrQuality = qLabel,
+                                        containerFormat = "mp4",
+                                        estimatedSizeBytes = ((bitrate.coerceAtLeast(500_000) / 8L) * duration).coerceAtLeast(1_500_000L),
+                                        streamUrl = vUrl
+                                    )
+                                )
+                            }
+                        }
+
+                        if (formatsList.isEmpty() && streamUrl.isNotBlank()) {
                             formatsList.add(
                                 MediaFormatOption(
                                     formatId = "tw_video_hd",
@@ -1159,6 +1211,10 @@ object MediaExtractor {
                                     streamUrl = streamUrl
                                 )
                             )
+                        }
+
+                        val bestAudioUrl = formatsList.firstOrNull { it.mediaType == MediaType.VIDEO }?.streamUrl ?: streamUrl
+                        if (bestAudioUrl.isNotBlank()) {
                             formatsList.add(
                                 MediaFormatOption(
                                     formatId = "tw_audio",
@@ -1167,7 +1223,7 @@ object MediaExtractor {
                                     resolutionOrQuality = "High Quality",
                                     containerFormat = "mp3",
                                     estimatedSizeBytes = 2_500_000L,
-                                    streamUrl = streamUrl,
+                                    streamUrl = bestAudioUrl,
                                     hasVideo = false
                                 )
                             )
@@ -1567,7 +1623,135 @@ object MediaExtractor {
     }
 
     /* -------------------------------------------------------------------------
-     * 7. YouTube Extractor (oEmbed Metadata + Multi-Quality Cloud Engine + Direct Piped Host)
+     * 7. Dailymotion Extractor (Official Player Metadata API)
+     * ------------------------------------------------------------------------- */
+    private suspend fun extractDailymotion(url: String): Result<MediaMetadata> {
+        return try {
+            val resolved = if (url.contains("dai.ly", true)) resolveRedirects(url) else url
+            val m = DAILYMOTION_PATTERN.matcher(resolved)
+            val videoId = if (m.find()) m.group(1) ?: "" else ""
+            if (videoId.isBlank()) {
+                return Result.failure(IllegalArgumentException("تعذر استخراج معرف فيديو Dailymotion."))
+            }
+
+            val metaUrl = "https://www.dailymotion.com/player/metadata/video/$videoId"
+            val req = Request.Builder()
+                .url(metaUrl)
+                .header("User-Agent", DESKTOP_USER_AGENT)
+                .header("Referer", "https://www.dailymotion.com/")
+                .header("Accept", "application/json")
+                .build()
+            val resp = httpClient.newCall(req).execute()
+            val body = if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+            resp.close()
+
+            if (!body.startsWith("{")) {
+                return Result.failure(IllegalStateException("تعذر جلب بيانات فيديو Dailymotion."))
+            }
+
+            val root = JSONObject(body)
+            val errObj = root.optJSONObject("error")
+            if (errObj != null) {
+                val msg = errObj.optString("message").ifBlank { "Dailymotion video unavailable" }
+                return Result.failure(IllegalStateException(msg))
+            }
+
+            val title = root.optString("title").ifBlank { "Dailymotion Video ($videoId)" }
+            val author = root.optJSONObject("owner")?.optString("screenname")?.ifBlank { "Dailymotion" } ?: "Dailymotion"
+            val duration = root.optLong("duration", 60L)
+            val posters = root.optJSONObject("posters")
+            val thumbUrl = posters?.optString("720")?.ifBlank { posters.optString("480") }?.ifBlank { null }
+
+            val formatsList = mutableListOf<MediaFormatOption>()
+            val qualities = root.optJSONObject("qualities")
+            val qualityOrder = listOf("2160", "1440", "1080", "720", "480", "380", "240", "auto")
+
+            if (qualities != null) {
+                for (qKey in qualityOrder) {
+                    val arr = qualities.optJSONArray(qKey) ?: continue
+                    var chosenStream: String? = null
+                    var container = "mp4"
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        val type = item.optString("type").lowercase()
+                        val sUrl = item.optString("url")
+                        if (!sUrl.startsWith("http", true)) continue
+                        if (type.contains("mp4")) {
+                            chosenStream = sUrl
+                            container = "mp4"
+                            break
+                        } else if (type.contains("mpegurl") && chosenStream == null) {
+                            chosenStream = sUrl
+                            container = "mp4"
+                        }
+                    }
+                    if (!chosenStream.isNullOrBlank()) {
+                        val qLabel = when (qKey) {
+                            "2160" -> "2160p 4K"
+                            "1440" -> "1440p 2K"
+                            "1080" -> "1080p FHD"
+                            "720" -> "720p HD"
+                            "480" -> "480p"
+                            "380" -> "360p"
+                            "240" -> "240p"
+                            else -> "Auto HD"
+                        }
+                        val heightNum = qKey.toIntOrNull() ?: 720
+                        formatsList.add(
+                            MediaFormatOption(
+                                formatId = "dm_$qKey",
+                                mediaType = MediaType.VIDEO,
+                                label = "$qLabel MP4",
+                                resolutionOrQuality = qLabel,
+                                containerFormat = container,
+                                estimatedSizeBytes = (duration.coerceAtLeast(20L) * heightNum * 1_100L),
+                                streamUrl = chosenStream,
+                                hasAudio = true,
+                                hasVideo = true
+                            )
+                        )
+                    }
+                }
+            }
+
+            val topStream = formatsList.firstOrNull()?.streamUrl
+            if (!topStream.isNullOrBlank()) {
+                formatsList.add(
+                    MediaFormatOption(
+                        formatId = "dm_audio_mp3",
+                        mediaType = MediaType.AUDIO,
+                        label = "Audio Track (MP3)",
+                        resolutionOrQuality = "192 kbps MP3",
+                        containerFormat = "mp3",
+                        estimatedSizeBytes = (duration.coerceAtLeast(20L) * 24_000L),
+                        streamUrl = topStream,
+                        hasAudio = true,
+                        hasVideo = false
+                    )
+                )
+            }
+
+            if (formatsList.isEmpty()) {
+                return Result.failure(IllegalStateException("لم يتم العثور على صيغ تحميل متاحة من Dailymotion."))
+            }
+
+            Result.success(
+                MediaMetadata(
+                    url = url,
+                    title = title,
+                    author = author,
+                    durationSeconds = duration,
+                    thumbnailUrl = thumbUrl,
+                    formats = formatsList
+                )
+            )
+        } catch (e: Exception) {
+            Result.failure(Exception("تعذر استخراج فيديو Dailymotion: ${e.localizedMessage}"))
+        }
+    }
+
+    /* -------------------------------------------------------------------------
+     * 8. YouTube Extractor (oEmbed Metadata + Multi-Quality Cloud Engine + Direct Piped Host)
      * ------------------------------------------------------------------------- */
     private suspend fun extractYouTube(validUrl: String, videoId: String): Result<MediaMetadata> {
         return try {
@@ -2062,7 +2246,7 @@ object MediaExtractor {
     }
 
     private fun decodeHtmlEntities(input: String): String {
-        return input
+        var result = input
             .replace("&amp;", "&")
             .replace("&quot;", "\"")
             .replace("&#039;", "'")
@@ -2072,6 +2256,13 @@ object MediaExtractor {
             .replace("&#xa0;", " ")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
+        result = Regex("""&#x([0-9a-fA-F]+);""").replace(result) { m ->
+            m.groupValues[1].toIntOrNull(16)?.toChar()?.toString() ?: m.value
+        }
+        result = Regex("""&#(\d+);""").replace(result) { m ->
+            m.groupValues[1].toIntOrNull()?.toChar()?.toString() ?: m.value
+        }
+        return result
     }
 
     private fun cleanEscapedUrl(raw: String?): String? {

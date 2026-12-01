@@ -343,12 +343,29 @@ class DownloadEngine(
                 throw IllegalStateException("Server returned HTTP $code: $msg")
             }
 
-            val body = response.body ?: throw IllegalStateException("Empty response body from stream")
             val contentType = response.header("Content-Type")?.lowercase() ?: ""
             if (contentType.contains("text/html") && currentItem.containerFormat != "html") {
                 response.close()
-                throw IllegalStateException("Stream link expired or returned HTML webpage.")
+                // Attempt 1-time cache invalidation & re-extraction when CDN returns HTML (expired/redirected link)
+                if (currentItem.sourceUrl.startsWith("http", true)) {
+                    FacebookMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
+                    OdnoklassnikiMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
+                    val freshMeta = MediaExtractor.extract(currentItem.sourceUrl).getOrNull()
+                    val refreshed = selectMatchingFormatUrl(freshMeta, currentItem)
+                    if (!refreshed.isNullOrBlank() && refreshed != activeDownloadUrl) {
+                        activeDownloadUrl = refreshed
+                        currentItem = currentItem.copy(downloadUrl = activeDownloadUrl)
+                        downloadDao.update(currentItem)
+                        response = httpClient.newCall(buildStreamRequest(activeDownloadUrl, 0L)).execute()
+                    }
+                }
+                val retryContentType = response.header("Content-Type")?.lowercase() ?: ""
+                if ((!response.isSuccessful && response.code != 206) || retryContentType.contains("text/html")) {
+                    response.close()
+                    throw IllegalStateException("Stream link expired or returned HTML webpage.")
+                }
             }
+            val body = response.body ?: throw IllegalStateException("Empty response body from stream")
 
             val contentLength = body.contentLength()
             val totalBytes = if (contentLength > 0) {

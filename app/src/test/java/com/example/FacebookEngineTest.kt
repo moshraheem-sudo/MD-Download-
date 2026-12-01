@@ -99,6 +99,25 @@ class FacebookEngineTest {
     }
 
     @Test
+    fun testArabicHexEntityDecodingAndWebpageStreamRejection() {
+        val decoded = FacebookDashAndMetadataParser.decodeHtmlEntities("&#x627;&#x644;&#x634;&#x627;&#x634;&#x629;")
+        assertEquals("الشاشة", decoded)
+
+        val htmlWithFakeOgVideo = """
+            <html>
+            <head>
+                <meta property="og:title" content="&#x627;&#x644;&#x634;&#x627;&#x634;&#x629; | Facebook" />
+                <meta property="og:video" content="https://www.facebook.com/plugins/video.php?href=123" />
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+        val parsed = FacebookDashAndMetadataParser.parseHtml(htmlWithFakeOgVideo)
+        assertEquals("الشاشة", parsed.title)
+        assertTrue("Webpage URL in og:video must be rejected", parsed.sdUrls.isEmpty() && parsed.hdUrls.isEmpty())
+    }
+
+    @Test
     fun testErrorClassificationAccuracy() {
         assertEquals(
             FacebookErrorType.RATE_LIMITED,

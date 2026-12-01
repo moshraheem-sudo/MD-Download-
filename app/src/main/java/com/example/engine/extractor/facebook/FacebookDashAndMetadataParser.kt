@@ -25,7 +25,7 @@ object FacebookDashAndMetadataParser {
     }
 
     fun decodeHtmlEntities(input: String): String {
-        return input
+        var result = input
             .replace("&amp;", "&")
             .replace("&quot;", "\"")
             .replace("&#039;", "'")
@@ -35,7 +35,16 @@ object FacebookDashAndMetadataParser {
             .replace("&#xa0;", " ")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
-            .trim()
+        // Decode hex entities like &#x627; (Arabic) and decimal entities like &#1575;
+        result = Regex("""&#x([0-9a-fA-F]+);""").replace(result) { m ->
+            val code = m.groupValues[1].toIntOrNull(16)
+            if (code != null) code.toChar().toString() else m.value
+        }
+        result = Regex("""&#(\d+);""").replace(result) { m ->
+            val code = m.groupValues[1].toIntOrNull()
+            if (code != null) code.toChar().toString() else m.value
+        }
+        return result.trim()
     }
 
     /**
@@ -130,7 +139,7 @@ object FacebookDashAndMetadataParser {
 
         listOf("og:video:secure_url", "og:video:url", "og:video").forEach { prop ->
             val v = cleanEscapedUrl(extractMeta(prop))
-            if (!v.isNullOrBlank() && v.startsWith("http", true) && (v.contains("fbcdn.net", true) || v.contains(".mp4", true))) {
+            if (!v.isNullOrBlank() && isValidMediaStreamUrl(v)) {
                 sdUrls.add(v)
             }
         }
@@ -156,13 +165,13 @@ object FacebookDashAndMetadataParser {
         for (p in hdPatterns) {
             for (m in p.findAll(html)) {
                 val u = cleanEscapedUrl(m.groupValues[1])
-                if (!u.isNullOrBlank() && u.startsWith("http", true)) hdUrls.add(u)
+                if (!u.isNullOrBlank() && isValidMediaStreamUrl(u)) hdUrls.add(u)
             }
         }
         for (p in sdPatterns) {
             for (m in p.findAll(html)) {
                 val u = cleanEscapedUrl(m.groupValues[1])
-                if (!u.isNullOrBlank() && u.startsWith("http", true) && !hdUrls.contains(u)) sdUrls.add(u)
+                if (!u.isNullOrBlank() && isValidMediaStreamUrl(u) && !hdUrls.contains(u)) sdUrls.add(u)
             }
         }
 
@@ -312,6 +321,24 @@ object FacebookDashAndMetadataParser {
         val min = m.groupValues[2].toLongOrNull() ?: 0L
         val s = m.groupValues[3].toDoubleOrNull()?.toLong() ?: 0L
         return (h * 3600L) + (min * 60L) + s
+    }
+
+    private fun isValidMediaStreamUrl(url: String): Boolean {
+        if (!url.startsWith("http", true)) return false
+        val lower = url.lowercase()
+        if (lower.contains("facebook.com/plugins/") ||
+            lower.contains("facebook.com/watch") ||
+            lower.contains("facebook.com/reel") ||
+            lower.contains("facebook.com/login")
+        ) {
+            return false
+        }
+        return lower.contains("fbcdn.net") ||
+            lower.contains(".mp4") ||
+            lower.contains(".m4a") ||
+            lower.contains(".webm") ||
+            lower.contains(".m3u8") ||
+            lower.contains("video")
     }
 
     private fun isMeaningfulTitle(raw: String?): Boolean {
