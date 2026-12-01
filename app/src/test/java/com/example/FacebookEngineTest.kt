@@ -186,4 +186,14 @@ class FacebookEngineTest {
         assertTrue(MediaMuxerHelper.verifyMediaFilePlayable(jpgFile, isAudio = false, isImage = true))
         jpgFile.delete()
     }
+
+    @Test
+    fun testLiveFacebookPhotoSharePost() = kotlinx.coroutines.runBlocking {
+        val result = com.example.engine.extractor.MediaExtractor.extract("https://www.facebook.com/share/p/1HfSmQPGYF/")
+        assertTrue("Expected Facebook photo share extraction success, got: ${result.exceptionOrNull()?.message}", result.isSuccess)
+        val meta = result.getOrNull()!!
+        val photo = meta.formats.firstOrNull { it.mediaType == com.example.data.model.MediaType.IMAGE }
+        assertNotNull("Expected IMAGE format for Facebook photo post", photo)
+        assertTrue("Photo URL must be fbcdn/scontent", photo!!.streamUrl.contains("fbcdn.net", true) || photo.streamUrl.contains("scontent", true))
+    }
 }

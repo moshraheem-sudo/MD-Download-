@@ -258,6 +258,13 @@ object FacebookMediaExtractionEngine {
             phase2Results.forEach { consumeFetch(it) }
         }
 
+        // Phase 2b: OpenGraph crawler fetch (extracts public Facebook photo posts like /share/p/... when desktop/mobile return JS redirect)
+        if (hdUrls.isEmpty() && sdUrls.isEmpty() && dashVideoTracks.isEmpty() && bestThumbnail.isNullOrBlank()) {
+            val botUa = "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)"
+            val ogTarget = if (rawUrl.contains("/share/", true)) rawUrl else resolvedUrl
+            consumeFetch(fetchPage(ogTarget, botUa))
+        }
+
         // Phase 3: Public Cobalt fallback (only when local strategies found no stream and no login/private wall was seen)
         val preliminaryError = FacebookDashAndMetadataParser.classifyFailure(lastHttpCode, lastHtml, lastFinalUrl)
         if (hdUrls.isEmpty() && sdUrls.isEmpty() && dashVideoTracks.isEmpty() &&

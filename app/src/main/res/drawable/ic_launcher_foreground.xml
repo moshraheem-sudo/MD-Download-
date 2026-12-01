@@ -1,8 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/ic_app_icon_art"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle outer halo ring -->
+    <path
+        android:pathData="M54,22 A32,32 0 1,1 53.99,22 Z"
+        android:strokeWidth="2.5"
+        android:strokeColor="#40FFFFFF"
+        android:fillColor="#1AFFFFFF" />
+
+    <!-- Bold modern download arrow -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M50,33 L58,33 L58,53 L66.5,53 L54,67 L41.5,53 L50,53 Z" />
+
+    <!-- Bottom tray / progress bar -->
+    <path
+        android:fillColor="#22D3EE"
+        android:pathData="M37,71 L71,71 C72.66,71 74,72.34 74,74 C74,75.66 72.66,77 71,77 L37,77 C35.34,77 34,75.66 34,74 C34,72.34 35.34,71 37,71 Z" />
+</vector>

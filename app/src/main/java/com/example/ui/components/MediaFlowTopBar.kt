@@ -69,8 +69,8 @@ fun MediaFlowTopBar(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(7.dp))
                         .background(
                             Brush.linearGradient(
                                 colors = listOf(PurplePrimaryDark, CyanStream)
@@ -82,17 +82,17 @@ fun MediaFlowTopBar(
                         imageVector = Icons.Default.PlayArrow,
                         contentDescription = "Logo",
                         tint = Color.White,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(7.dp))
 
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp
+                        fontSize = 14.5.sp
                     ),
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1
