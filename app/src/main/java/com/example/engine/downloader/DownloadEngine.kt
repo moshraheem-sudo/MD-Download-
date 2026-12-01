@@ -441,8 +441,9 @@ class DownloadEngine(
                 partFile.renameTo(targetFile)
             }
 
-            // Verify file integrity & playability before marking COMPLETED
-            if (!MediaMuxerHelper.verifyMediaFilePlayable(
+            // Verify file integrity & playability before marking COMPLETED (skip for .torrent metadata files)
+            if (!currentItem.containerFormat.equals("torrent", true) &&
+                !MediaMuxerHelper.verifyMediaFilePlayable(
                     file = targetFile,
                     isAudio = currentItem.mediaType == MediaType.AUDIO,
                     isImage = currentItem.mediaType == MediaType.IMAGE

@@ -110,36 +110,38 @@ fun DownloadsScreen(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        // Top Header - pulled directly flush to the app name top bar
+        // Top Header - compact and clean
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, top = 0.dp, end = 16.dp, bottom = 2.dp),
+                .padding(start = 14.dp, top = 0.dp, end = 14.dp, bottom = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = stringResource(R.string.downloads_title),
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
+                style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
                 fontWeight = FontWeight.Bold
             )
 
             if (completedDownloads.isNotEmpty()) {
                 OutlinedButton(
                     onClick = { viewModel.clearCompleted() },
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.testTag("clear_completed_button")
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier
+                        .height(30.dp)
+                        .testTag("clear_completed_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.DeleteSweep,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = stringResource(R.string.clear_completed),
-                        style = MaterialTheme.typography.labelSmall
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp)
                     )
                 }
             }
@@ -161,34 +163,36 @@ fun DownloadsScreen(
                             Text(
                                 text = title,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = if (safeTab == index) FontWeight.Bold else FontWeight.Normal
                                 ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             if (count > 0) {
-                                Spacer(modifier = Modifier.width(4.dp))
+                                Spacer(modifier = Modifier.width(3.dp))
                                 Surface(
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(8.dp),
                                     color = if (safeTab == index) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
                                 ) {
                                     Text(
                                         text = count.toString(),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp),
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
                         }
                     },
-                    modifier = Modifier.testTag("downloads_tab_$index")
+                    modifier = Modifier
+                        .height(38.dp)
+                        .testTag("downloads_tab_$index")
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         // Media Type Filter Chips (All / Videos / Photos / Audio) for clear categorization & full history
         val videoCount = statusFilteredList.count { it.mediaType == MediaType.VIDEO }
@@ -203,24 +207,25 @@ fun DownloadsScreen(
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             items(mediaFilters) { (typeFilter, label, icon) ->
                 FilterChip(
                     selected = selectedMediaFilter == typeFilter,
                     onClick = { viewModel.setLibraryFilter(typeFilter) },
+                    modifier = Modifier.height(30.dp),
                     leadingIcon = {
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(13.dp)
                         )
                     },
                     label = {
                         Text(
                             text = label,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -304,7 +309,7 @@ fun DownloadTaskCard(
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(10.dp)) {
             // Title & Format Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -312,8 +317,8 @@ fun DownloadTaskCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(7.dp))
                         .background(
                             when (item.mediaType) {
                                 MediaType.VIDEO -> Color(0xFF1E3A8A)
@@ -331,32 +336,32 @@ fun DownloadTaskCard(
                         },
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
 
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = item.title,
                         style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            lineHeight = 17.sp
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp
                         ),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
                             text = "${item.quality} • ${item.containerFormat.uppercase()}",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
+                                fontSize = 9.8.sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
                             color = MaterialTheme.colorScheme.primary
@@ -364,7 +369,7 @@ fun DownloadTaskCard(
 
                         // Status pill inline below title so it never collides with long titles
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = RoundedCornerShape(5.dp),
                             color = when (item.status) {
                                 DownloadStatus.COMPLETED -> StatusSuccess.copy(alpha = 0.15f)
                                 DownloadStatus.DOWNLOADING -> CyanStream.copy(alpha = 0.15f)
@@ -376,7 +381,7 @@ fun DownloadTaskCard(
                             Text(
                                 text = item.status.getLocalizedName(),
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.5.sp,
+                                    fontSize = 9.5.sp,
                                     fontWeight = FontWeight.Bold
                                 ),
                                 color = when (item.status) {
@@ -386,13 +391,13 @@ fun DownloadTaskCard(
                                     DownloadStatus.FAILED -> StatusError
                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 },
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
 
                         Text(
                             text = FormatUtils.formatDate(item.completedAt ?: item.createdAt),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.2.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1
                         )

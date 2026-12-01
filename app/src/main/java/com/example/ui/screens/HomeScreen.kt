@@ -76,7 +76,12 @@ import com.example.ui.viewmodel.AppNavScreen
 import com.example.ui.viewmodel.MediaFlowViewModel
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.RadioButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import com.example.data.model.MediaFormatOption
@@ -95,6 +100,7 @@ fun HomeScreen(
     val analysisError by viewModel.analysisError.collectAsState()
 
     val analysisMeta by viewModel.analysisMetadata.collectAsState()
+    val playlistMeta by viewModel.playlistMetadata.collectAsState()
     val selectedFormat by viewModel.selectedFormat.collectAsState()
     val selectedMediaType by viewModel.selectedMediaType.collectAsState()
     val customFileName by viewModel.customFileName.collectAsState()
@@ -423,7 +429,10 @@ fun HomeScreen(
                                 if (text.isNotBlank()) {
                                     viewModel.setUrlInput(text)
                                     Toast.makeText(context, context.getString(R.string.toast_pasted_from_clipboard), Toast.LENGTH_SHORT).show()
-                                    if (text.contains("http://", ignoreCase = true) || text.contains("https://", ignoreCase = true)) {
+                                    if (text.contains("http://", ignoreCase = true) ||
+                                        text.contains("https://", ignoreCase = true) ||
+                                        text.contains("magnet:?", ignoreCase = true)
+                                    ) {
                                         viewModel.analyzeUrl(text)
                                     }
                                 } else {
@@ -583,6 +592,135 @@ fun HomeScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Playlist / Batch Selection Card
+        if (playlistMeta != null) {
+            item {
+                val pl = playlistMeta!!
+                val selectedCount = pl.items.count { it.selected }
+                val allSelected = selectedCount == pl.items.size
+                var batchQuality by remember { mutableStateOf("720p") }
+
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("playlist_batch_card"),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = pl.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${pl.author} • ${pl.items.size} فيديو",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { viewModel.selectAllPlaylistItems(!allSelected) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = if (allSelected) "إلغاء الكل" else "تحديد الكل",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                            IconButton(
+                                onClick = { viewModel.clearAnalysis() },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Close", modifier = Modifier.size(16.dp))
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(listOf("1080p", "720p", "480p", "360p", "MP3")) { q ->
+                                FilterChip(
+                                    selected = batchQuality == q,
+                                    onClick = { batchQuality = q },
+                                    label = { Text(q, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            pl.items.take(25).forEach { plItem ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { viewModel.togglePlaylistItem(plItem.id) }
+                                        .padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = plItem.selected,
+                                        onCheckedChange = { viewModel.togglePlaylistItem(plItem.id) }
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = plItem.title,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (plItem.durationText.isNotBlank()) {
+                                            Text(
+                                                text = plItem.durationText,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Button(
+                            onClick = {
+                                viewModel.downloadSelectedPlaylistItems(
+                                    preferredQuality = batchQuality,
+                                    isAudio = batchQuality == "MP3"
+                                )
+                            },
+                            enabled = selectedCount > 0,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "تنزيل المحدد ($selectedCount)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }

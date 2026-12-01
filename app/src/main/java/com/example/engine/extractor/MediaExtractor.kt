@@ -7,6 +7,8 @@ import com.example.engine.extractor.facebook.FacebookMediaExtractionEngine
 import com.example.engine.extractor.facebook.FacebookUrlResolver
 import com.example.engine.extractor.okru.OdnoklassnikiMediaExtractionEngine
 import com.example.engine.extractor.okru.OdnoklassnikiUrlResolver
+import com.example.engine.torrent.TorrentEngine
+import com.example.engine.torrent.TorrentParser
 import com.example.util.FeatureFlags
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -72,6 +74,10 @@ object MediaExtractor {
 
     fun sanitizeAndExtractUrl(input: String): String {
         val trimmed = input.trim()
+        val magnetMatcher = Pattern.compile("magnet:\\?[^\\s\"'<>]+", Pattern.CASE_INSENSITIVE).matcher(trimmed)
+        if (magnetMatcher.find()) {
+            return magnetMatcher.group(0) ?: trimmed
+        }
         val matcher = Pattern.compile("https?://[a-zA-Z0-9.-]+(?:/[^\\s\"'<>{}|\\[\\]^`]*)?").matcher(trimmed)
         if (matcher.find()) {
             return matcher.group(0) ?: trimmed
@@ -84,6 +90,11 @@ object MediaExtractor {
             val cleanUrl = sanitizeAndExtractUrl(rawUrl)
             if (cleanUrl.isEmpty()) {
                 return@withContext Result.failure(IllegalArgumentException("URL is empty"))
+            }
+
+            // 0. Magnet / Torrent links
+            if (TorrentParser.isTorrentOrMagnet(cleanUrl)) {
+                return@withContext TorrentEngine.extract(cleanUrl)
             }
 
             // Normalize URL scheme

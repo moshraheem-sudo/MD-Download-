@@ -15,6 +15,8 @@ import com.example.engine.downloader.MediaMuxerHelper
 import com.example.engine.extractor.MediaExtractor
 import com.example.engine.extractor.facebook.FacebookUrlResolver
 import com.example.engine.extractor.okru.OdnoklassnikiUrlResolver
+import com.example.engine.extractor.playlist.PlaylistExtractionEngine
+import com.example.engine.extractor.playlist.PlaylistMetadata
 import com.example.util.FeatureFlags
 import com.example.util.StorageSpaceInfo
 import com.example.util.StorageUtils
@@ -68,6 +70,9 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _analysisMetadata = MutableStateFlow<MediaMetadata?>(null)
     val analysisMetadata: StateFlow<MediaMetadata?> = _analysisMetadata.asStateFlow()
+
+    private val _playlistMetadata = MutableStateFlow<PlaylistMetadata?>(null)
+    val playlistMetadata: StateFlow<PlaylistMetadata?> = _playlistMetadata.asStateFlow()
 
     private val _analysisError = MutableStateFlow<String?>(null)
     val analysisError: StateFlow<String?> = _analysisError.asStateFlow()
@@ -268,8 +273,20 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
         _isAnalyzing.value = true
         _analysisError.value = null
         _analysisMetadata.value = null
+        _playlistMetadata.value = null
 
         viewModelScope.launch {
+            if (PlaylistExtractionEngine.isPlaylistUrl(cleanUrl)) {
+                val plRes = PlaylistExtractionEngine.extractPlaylist(cleanUrl)
+                val plMeta = plRes.getOrNull()
+                if (plMeta != null && plMeta.items.size > 1) {
+                    _isAnalyzing.value = false
+                    _playlistMetadata.value = plMeta
+                    _currentScreen.value = AppNavScreen.HOME
+                    return@launch
+                }
+            }
+
             val result = MediaExtractor.extract(cleanUrl)
             _isAnalyzing.value = false
             result.onSuccess { meta ->
@@ -286,8 +303,56 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun togglePlaylistItem(itemId: String) {
+        val current = _playlistMetadata.value ?: return
+        _playlistMetadata.value = current.copy(
+            items = current.items.map { if (it.id == itemId) it.copy(selected = !it.selected) else it }
+        )
+    }
+
+    fun selectAllPlaylistItems(selectAll: Boolean) {
+        val current = _playlistMetadata.value ?: return
+        _playlistMetadata.value = current.copy(
+            items = current.items.map { it.copy(selected = selectAll) }
+        )
+    }
+
+    fun downloadSelectedPlaylistItems(preferredQuality: String = "720p", isAudio: Boolean = false) {
+        val pl = _playlistMetadata.value ?: return
+        val selected = pl.items.filter { it.selected }
+        if (selected.isEmpty()) return
+
+        viewModelScope.launch {
+            val qDigits = Regex("""(\d{3,4})""").find(preferredQuality)?.groupValues?.get(1) ?: "720"
+            for (item in selected) {
+                val encoded = java.net.URLEncoder.encode(item.url, "UTF-8")
+                val resolveUrl = "https://savetube.vip/resolve?cdn=cdn401.savetube.vip&key=&type=${if (isAudio) "audio" else "video"}&quality=${if (isAudio) "128" else qDigits}&url=$encoded"
+                val downloadItem = MediaDownload(
+                    title = item.title,
+                    sourceUrl = item.url,
+                    downloadUrl = resolveUrl,
+                    mediaType = if (isAudio) MediaType.AUDIO else MediaType.VIDEO,
+                    quality = if (isAudio) "MP3" else "${qDigits}p",
+                    containerFormat = if (isAudio) "mp3" else "mp4",
+                    thumbnailUrl = item.thumbnailUrl,
+                    totalBytes = if (isAudio) 4_000_000L else 18_000_000L,
+                    downloadedBytes = 0L,
+                    progressPercent = 0,
+                    status = DownloadStatus.QUEUED
+                )
+                val newId = repository.insert(downloadItem)
+                downloadEngine.startDownload(newId)
+            }
+            _playlistMetadata.value = null
+            _urlInput.value = ""
+            _currentScreen.value = AppNavScreen.DOWNLOADS
+            _downloadsTab.value = 1
+        }
+    }
+
     fun clearAnalysis() {
         _analysisMetadata.value = null
+        _playlistMetadata.value = null
         _analysisError.value = null
         _urlInput.value = ""
     }
