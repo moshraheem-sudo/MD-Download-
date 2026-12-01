@@ -122,6 +122,11 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
     )
     val okRuEngineEnabled: StateFlow<Boolean> = _okRuEngineEnabled.asStateFlow()
 
+    private val _dailymotionEngineEnabled = MutableStateFlow(
+        FeatureFlags.isDailymotionEngineEnabled(application)
+    )
+    val dailymotionEngineEnabled: StateFlow<Boolean> = _dailymotionEngineEnabled.asStateFlow()
+
     // Clipboard Auto-Detection for Facebook & OK.ru Links
     private val _detectedClipboardFacebookUrl = MutableStateFlow<String?>(null)
     val detectedClipboardFacebookUrl: StateFlow<String?> = _detectedClipboardFacebookUrl.asStateFlow()
@@ -223,6 +228,11 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
     fun setOkRuEngineEnabled(enabled: Boolean) {
         FeatureFlags.setOkRuEngineEnabled(getApplication(), enabled)
         _okRuEngineEnabled.value = enabled
+    }
+
+    fun setDailymotionEngineEnabled(enabled: Boolean) {
+        FeatureFlags.setDailymotionEngineEnabled(getApplication(), enabled)
+        _dailymotionEngineEnabled.value = enabled
     }
 
     fun checkClipboardForFacebookUrl(context: android.content.Context) {

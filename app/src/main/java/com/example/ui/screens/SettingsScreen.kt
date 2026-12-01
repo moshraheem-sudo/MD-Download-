@@ -79,6 +79,7 @@ fun SettingsScreen(
     val maxConcurrency by viewModel.maxConcurrency.collectAsState()
     val facebookEngineEnabled by viewModel.facebookEngineEnabled.collectAsState()
     val okRuEngineEnabled by viewModel.okRuEngineEnabled.collectAsState()
+    val dailymotionEngineEnabled by viewModel.dailymotionEngineEnabled.collectAsState()
     val storageInfo by viewModel.storageInfo.collectAsState()
 
     var showClearConfirmDialog by remember { mutableStateOf(false) }
@@ -361,6 +362,44 @@ fun SettingsScreen(
                         checked = okRuEngineEnabled,
                         onCheckedChange = { viewModel.setOkRuEngineEnabled(it) },
                         modifier = Modifier.testTag("okru_engine_switch")
+                    )
+                }
+            }
+        }
+
+        // Dailymotion Extraction & HLS Engine Feature Flag Card
+        item {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_dailymotion_engine_card"),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.setting_dailymotion_engine),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = stringResource(R.string.setting_dailymotion_engine_desc),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = dailymotionEngineEnabled,
+                        onCheckedChange = { viewModel.setDailymotionEngineEnabled(it) },
+                        modifier = Modifier.testTag("dailymotion_engine_switch")
                     )
                 }
             }

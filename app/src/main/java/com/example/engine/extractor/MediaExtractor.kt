@@ -3,6 +3,7 @@ package com.example.engine.extractor
 import com.example.data.model.MediaFormatOption
 import com.example.data.model.MediaMetadata
 import com.example.data.model.MediaType
+import com.example.engine.extractor.dailymotion.DailymotionMediaExtractionEngine
 import com.example.engine.extractor.facebook.FacebookMediaExtractionEngine
 import com.example.engine.extractor.facebook.FacebookUrlResolver
 import com.example.engine.extractor.okru.OdnoklassnikiMediaExtractionEngine
@@ -173,14 +174,17 @@ object MediaExtractor {
                 }
             }
 
-            // 7. Dailymotion (dailymotion.com/video/..., dai.ly/...)
-            if (DAILYMOTION_PATTERN.matcher(validUrl).find() ||
-                validUrl.contains("dailymotion.com", true) ||
-                validUrl.contains("dai.ly", true)
+            // 7. Dailymotion (Dedicated Dailymotion Engine behind Feature Flag)
+            if (DailymotionMediaExtractionEngine.isDailymotionUrl(validUrl) ||
+                DAILYMOTION_PATTERN.matcher(validUrl).find()
             ) {
-                val dmResult = extractDailymotion(validUrl)
-                if (dmResult.isSuccess) {
-                    return@withContext dmResult
+                if (FeatureFlags.isDailymotionEngineEnabled()) {
+                    return@withContext DailymotionMediaExtractionEngine.extract(validUrl)
+                } else {
+                    val dmResult = extractDailymotion(validUrl)
+                    if (dmResult.isSuccess) {
+                        return@withContext dmResult
+                    }
                 }
             }
 

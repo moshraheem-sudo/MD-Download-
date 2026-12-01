@@ -124,6 +124,8 @@
     <string name="setting_facebook_engine_desc">استخراج متعدد الاستراتيجيات لروابط Reels وWatch والمشاركة وجودات HD/4K</string>
     <string name="setting_okru_engine">محرك استخراج OK.ru المتقدم</string>
     <string name="setting_okru_engine_desc">استخراج متعدد الاستراتيجيات لروابط OK.ru بجودات حتى 4K وHLS وDASH</string>
+    <string name="setting_dailymotion_engine">محرك استخراج وتحميل Dailymotion</string>
+    <string name="setting_dailymotion_engine_desc">استخراج جودات Dailymotion مع إعادة المحاولة التكيفية وتنزيل مقاطع HLS</string>
     <string name="clipboard_fb_detected">تم اكتشاف رابط فيسبوك من الحافظة</string>
     <string name="clipboard_okru_detected">تم اكتشاف رابط OK.ru من الحافظة</string>
     <string name="btn_analyze_now">تحليل الآن</string>

@@ -13,6 +13,7 @@ import com.example.data.model.MediaDownload
 import com.example.data.model.MediaType
 import com.example.engine.extractor.MediaExtractor
 import com.example.engine.extractor.SaveTubeYouTubeEngine
+import com.example.engine.extractor.dailymotion.DailymotionMediaExtractionEngine
 import com.example.engine.extractor.facebook.FacebookMediaExtractionEngine
 import com.example.engine.extractor.okru.OdnoklassnikiMediaExtractionEngine
 import com.example.util.FormatUtils
@@ -21,13 +22,18 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
@@ -42,8 +48,12 @@ class DownloadEngine(
     private val notificationHelper = DownloadNotificationHelper(context)
 
     private val httpClient = OkHttpClient.Builder()
+        .protocols(listOf(Protocol.HTTP_1_1))
+        .connectionPool(ConnectionPool(5, 30, TimeUnit.SECONDS))
         .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .cookieJar(com.example.util.BrowserSessionManager.persistentCookieJar)
         .followRedirects(true)
         .followSslRedirects(true)
@@ -65,6 +75,7 @@ class DownloadEngine(
             executeDownload(downloadId)
         }
         activeJobs[downloadId] = job
+        DownloadForegroundService.start(context, activeJobs.size)
     }
 
     fun pauseDownload(downloadId: Long) {
@@ -298,140 +309,160 @@ class DownloadEngine(
                 return reqBuilder.build()
             }
 
-            var response = httpClient.newCall(buildStreamRequest(activeDownloadUrl, downloadedBytes)).execute()
+            // Adaptive Retry + Byte-Range Resume loop (handles `Software caused connection abort`, Timeout, Reset)
+            val maxRetries = 4
+            var attempt = 0
+            while (true) {
+                attempt++
+                downloadedBytes = if (partFile.exists()) partFile.length() else 0L
+                try {
+                    var response = httpClient.newCall(buildStreamRequest(activeDownloadUrl, downloadedBytes)).execute()
 
-            // If range request was rejected (416), reset to byte 0
-            if (response.code == 416) {
-                response.close()
-                partFile.delete()
-                downloadedBytes = 0L
-                executeDownload(downloadId)
-                return@withContext
-            }
-
-            // If a stream link expired or failed (403/404/410), auto re-resolve fresh CDN URL and retry automatically
-            if (!response.isSuccessful && response.code != 206) {
-                response.close()
-                var refreshedUrl: String? = null
-                if (isYouTubeItem) {
-                    refreshedUrl = SaveTubeYouTubeEngine.resolveYouTubeStreamForDownload(
-                        streamUrl = "",
-                        sourceUrl = currentItem.sourceUrl.ifBlank { activeDownloadUrl },
-                        isAudio = currentItem.mediaType == MediaType.AUDIO,
-                        preferredQuality = currentItem.quality
-                    )
-                } else if (currentItem.sourceUrl.startsWith("http", true)) {
-                    // Invalidate Facebook & OK.ru caches & re-extract fresh stream
-                    FacebookMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
-                    OdnoklassnikiMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
-                    val freshMeta = MediaExtractor.extract(currentItem.sourceUrl).getOrNull()
-                    refreshedUrl = selectMatchingFormatUrl(freshMeta, currentItem)
-                }
-
-                if (!refreshedUrl.isNullOrBlank() && refreshedUrl != activeDownloadUrl) {
-                    activeDownloadUrl = refreshedUrl
-                    currentItem = currentItem.copy(downloadUrl = activeDownloadUrl)
-                    downloadDao.update(currentItem)
-                    response = httpClient.newCall(buildStreamRequest(activeDownloadUrl, downloadedBytes)).execute()
-                }
-            }
-
-            if (!response.isSuccessful && response.code != 206) {
-                val code = response.code
-                val msg = response.message
-                response.close()
-                throw IllegalStateException("Server returned HTTP $code: $msg")
-            }
-
-            val contentType = response.header("Content-Type")?.lowercase() ?: ""
-            if (contentType.contains("text/html") && currentItem.containerFormat != "html") {
-                response.close()
-                // Attempt 1-time cache invalidation & re-extraction when CDN returns HTML (expired/redirected link)
-                if (currentItem.sourceUrl.startsWith("http", true)) {
-                    FacebookMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
-                    OdnoklassnikiMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
-                    val freshMeta = MediaExtractor.extract(currentItem.sourceUrl).getOrNull()
-                    val refreshed = selectMatchingFormatUrl(freshMeta, currentItem)
-                    if (!refreshed.isNullOrBlank() && refreshed != activeDownloadUrl) {
-                        activeDownloadUrl = refreshed
-                        currentItem = currentItem.copy(downloadUrl = activeDownloadUrl)
-                        downloadDao.update(currentItem)
+                    if (response.code == 416) {
+                        response.close()
+                        partFile.delete()
+                        downloadedBytes = 0L
                         response = httpClient.newCall(buildStreamRequest(activeDownloadUrl, 0L)).execute()
                     }
-                }
-                val retryContentType = response.header("Content-Type")?.lowercase() ?: ""
-                if ((!response.isSuccessful && response.code != 206) || retryContentType.contains("text/html")) {
-                    response.close()
-                    throw IllegalStateException("Stream link expired or returned HTML webpage.")
-                }
-            }
-            val body = response.body ?: throw IllegalStateException("Empty response body from stream")
 
-            val contentLength = body.contentLength()
-            val totalBytes = if (contentLength > 0) {
-                if (response.code == 206) downloadedBytes + contentLength else contentLength
-            } else {
-                currentItem.totalBytes.coerceAtLeast(downloadedBytes + 1_000_000L)
-            }
-
-            val inputStream: InputStream = body.byteStream()
-            val outputStream = if (downloadedBytes > 0 && response.code == 206) {
-                FileOutputStream(partFile, true)
-            } else {
-                downloadedBytes = 0L
-                FileOutputStream(partFile, false)
-            }
-
-            val buffer = ByteArray(32 * 1024)
-            var bytesRead: Int
-            var lastUpdateTime = System.currentTimeMillis()
-            var bytesSinceLastUpdate = 0L
-
-            outputStream.use { out ->
-                inputStream.use { inp ->
-                    while (inp.read(buffer).also { bytesRead = it } != -1) {
-                        out.write(buffer, 0, bytesRead)
-                        downloadedBytes += bytesRead
-                        bytesSinceLastUpdate += bytesRead
-
-                        val now = System.currentTimeMillis()
-                        val elapsed = now - lastUpdateTime
-
-                        if (elapsed >= 350) {
-                            val speedBytesPerSec = if (elapsed > 0) (bytesSinceLastUpdate * 1000) / elapsed else 0L
-                            val speedStr = FormatUtils.formatSpeed(speedBytesPerSec)
-                            val remainingBytes = (totalBytes - downloadedBytes).coerceAtLeast(0L)
-                            val etaStr = FormatUtils.formatEta(remainingBytes, speedBytesPerSec)
-                            val progress = if (totalBytes > 0) {
-                                ((downloadedBytes * 100) / totalBytes).toInt().coerceIn(0, 99)
-                            } else 0
-
-                            downloadDao.update(
-                                currentItem.copy(
-                                    downloadedBytes = downloadedBytes,
-                                    totalBytes = totalBytes,
-                                    progressPercent = progress,
-                                    status = DownloadStatus.DOWNLOADING,
-                                    downloadSpeed = speedStr,
-                                    eta = etaStr,
-                                    localFilePath = targetFile.absolutePath
-                                )
+                    if (!response.isSuccessful && response.code != 206) {
+                        response.close()
+                        var refreshedUrl: String? = null
+                        if (isYouTubeItem) {
+                            refreshedUrl = SaveTubeYouTubeEngine.resolveYouTubeStreamForDownload(
+                                streamUrl = "",
+                                sourceUrl = currentItem.sourceUrl.ifBlank { activeDownloadUrl },
+                                isAudio = currentItem.mediaType == MediaType.AUDIO,
+                                preferredQuality = currentItem.quality
                             )
+                        } else if (currentItem.sourceUrl.startsWith("http", true)) {
+                            FacebookMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
+                            OdnoklassnikiMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
+                            DailymotionMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
+                            val freshMeta = MediaExtractor.extract(currentItem.sourceUrl).getOrNull()
+                            refreshedUrl = selectMatchingFormatUrl(freshMeta, currentItem)
+                        }
 
-                            // Real-time professional progress notification
-                            notificationHelper.showProgressNotification(
-                                downloadId = downloadId,
-                                title = currentItem.title,
-                                progress = progress,
-                                speed = speedStr,
-                                eta = etaStr
-                            )
-
-                            lastUpdateTime = now
-                            bytesSinceLastUpdate = 0L
+                        if (!refreshedUrl.isNullOrBlank() && refreshedUrl != activeDownloadUrl) {
+                            activeDownloadUrl = refreshedUrl
+                            currentItem = currentItem.copy(downloadUrl = activeDownloadUrl)
+                            downloadDao.update(currentItem)
+                            response = httpClient.newCall(buildStreamRequest(activeDownloadUrl, downloadedBytes)).execute()
                         }
                     }
-                    out.flush()
+
+                    if (!response.isSuccessful && response.code != 206) {
+                        val code = response.code
+                        val msg = response.message
+                        response.close()
+                        throw IllegalStateException("Server returned HTTP $code: $msg")
+                    }
+
+                    val contentType = response.header("Content-Type")?.lowercase() ?: ""
+                    if (contentType.contains("text/html") && currentItem.containerFormat != "html") {
+                        response.close()
+                        if (currentItem.sourceUrl.startsWith("http", true)) {
+                            FacebookMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
+                            OdnoklassnikiMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
+                            DailymotionMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
+                            val freshMeta = MediaExtractor.extract(currentItem.sourceUrl).getOrNull()
+                            val refreshed = selectMatchingFormatUrl(freshMeta, currentItem)
+                            if (!refreshed.isNullOrBlank() && refreshed != activeDownloadUrl) {
+                                activeDownloadUrl = refreshed
+                                currentItem = currentItem.copy(downloadUrl = activeDownloadUrl)
+                                downloadDao.update(currentItem)
+                                response = httpClient.newCall(buildStreamRequest(activeDownloadUrl, 0L)).execute()
+                            }
+                        }
+                        val retryContentType = response.header("Content-Type")?.lowercase() ?: ""
+                        if ((!response.isSuccessful && response.code != 206) || retryContentType.contains("text/html")) {
+                            response.close()
+                            throw IllegalStateException("Stream link expired or returned HTML webpage.")
+                        }
+                    }
+
+                    val body = response.body ?: throw IllegalStateException("Empty response body from stream")
+                    val contentLength = body.contentLength()
+                    val totalBytes = if (contentLength > 0) {
+                        if (response.code == 206) downloadedBytes + contentLength else contentLength
+                    } else {
+                        currentItem.totalBytes.coerceAtLeast(downloadedBytes + 1_000_000L)
+                    }
+
+                    val inputStream: InputStream = body.byteStream()
+                    val outputStream = if (downloadedBytes > 0 && response.code == 206) {
+                        FileOutputStream(partFile, true)
+                    } else {
+                        downloadedBytes = 0L
+                        FileOutputStream(partFile, false)
+                    }
+
+                    val buffer = ByteArray(32 * 1024)
+                    var bytesRead: Int
+                    var lastUpdateTime = System.currentTimeMillis()
+                    var bytesSinceLastUpdate = 0L
+
+                    outputStream.use { out ->
+                        inputStream.use { inp ->
+                            while (inp.read(buffer).also { bytesRead = it } != -1) {
+                                if (!isActive) throw CancellationException("Download cancelled/paused")
+                                out.write(buffer, 0, bytesRead)
+                                downloadedBytes += bytesRead
+                                bytesSinceLastUpdate += bytesRead
+
+                                val now = System.currentTimeMillis()
+                                val elapsed = now - lastUpdateTime
+
+                                if (elapsed >= 350) {
+                                    val speedBytesPerSec = if (elapsed > 0) (bytesSinceLastUpdate * 1000) / elapsed else 0L
+                                    val speedStr = FormatUtils.formatSpeed(speedBytesPerSec)
+                                    val remainingBytes = (totalBytes - downloadedBytes).coerceAtLeast(0L)
+                                    val etaStr = FormatUtils.formatEta(remainingBytes, speedBytesPerSec)
+                                    val progress = if (totalBytes > 0) {
+                                        ((downloadedBytes * 100) / totalBytes).toInt().coerceIn(0, 99)
+                                    } else 0
+
+                                    downloadDao.update(
+                                        currentItem.copy(
+                                            downloadedBytes = downloadedBytes,
+                                            totalBytes = totalBytes,
+                                            progressPercent = progress,
+                                            status = DownloadStatus.DOWNLOADING,
+                                            downloadSpeed = speedStr,
+                                            eta = etaStr,
+                                            localFilePath = targetFile.absolutePath
+                                        )
+                                    )
+
+                                    notificationHelper.showProgressNotification(
+                                        downloadId = downloadId,
+                                        title = currentItem.title,
+                                        progress = progress,
+                                        speed = speedStr,
+                                        eta = etaStr
+                                    )
+
+                                    lastUpdateTime = now
+                                    bytesSinceLastUpdate = 0L
+                                }
+                            }
+                            out.flush()
+                        }
+                    }
+                    break // Completed stream successfully
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (ioe: IOException) {
+                    if (attempt >= maxRetries) throw ioe
+                    downloadDao.update(
+                        currentItem.copy(
+                            downloadedBytes = if (partFile.exists()) partFile.length() else downloadedBytes,
+                            status = DownloadStatus.DOWNLOADING,
+                            downloadSpeed = "Reconnecting ($attempt/$maxRetries)...",
+                            eta = "--:--"
+                        )
+                    )
+                    delay(1000L * attempt)
                 }
             }
 
@@ -500,6 +531,9 @@ class DownloadEngine(
             )
         } finally {
             activeJobs.remove(downloadId)
+            if (activeJobs.isEmpty()) {
+                DownloadForegroundService.stop(context)
+            }
         }
     }
 
@@ -853,22 +887,43 @@ class DownloadEngine(
             var totalBytes = 0L
             FileOutputStream(partFile, false).use { out ->
                 segments.forEachIndexed { index, segUrl ->
-                    val segReq = playlistReq.newBuilder().url(segUrl).build()
-                    val segResp = httpClient.newCall(segReq).execute()
-                    if (!segResp.isSuccessful) {
-                        val code = segResp.code
-                        segResp.close()
-                        throw IllegalStateException("HLS segment HTTP $code")
-                    }
-                    segResp.body?.byteStream()?.use { inp ->
-                        val buf = ByteArray(32 * 1024)
-                        var r: Int
-                        while (inp.read(buf).also { r = it } != -1) {
-                            out.write(buf, 0, r)
-                            totalBytes += r
+                    var segSuccess = false
+                    var lastSegError: Throwable? = null
+                    for (segAttempt in 1..4) {
+                        if (!kotlinx.coroutines.currentCoroutineContext().isActive) {
+                            throw CancellationException("HLS download cancelled")
+                        }
+                        try {
+                            val segReq = playlistReq.newBuilder().url(segUrl).build()
+                            val segResp = httpClient.newCall(segReq).execute()
+                            if (!segResp.isSuccessful) {
+                                val code = segResp.code
+                                segResp.close()
+                                throw IOException("HLS segment HTTP $code")
+                            }
+                            segResp.body?.byteStream()?.use { inp ->
+                                val buf = ByteArray(32 * 1024)
+                                var r: Int
+                                while (inp.read(buf).also { r = it } != -1) {
+                                    out.write(buf, 0, r)
+                                    totalBytes += r
+                                }
+                            }
+                            segResp.close()
+                            segSuccess = true
+                            break
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (t: Throwable) {
+                            lastSegError = t
+                            if (segAttempt < 4) {
+                                delay(800L * segAttempt)
+                            }
                         }
                     }
-                    segResp.close()
+                    if (!segSuccess) {
+                        throw (lastSegError ?: IOException("Failed to download HLS segment $index"))
+                    }
 
                     val pct = (((index + 1) * 100) / segments.size).coerceIn(1, 99)
                     downloadDao.update(
@@ -917,6 +972,9 @@ class DownloadEngine(
         } finally {
             if (partFile.exists()) partFile.delete()
             activeJobs.remove(downloadId)
+            if (activeJobs.isEmpty()) {
+                DownloadForegroundService.stop(context)
+            }
         }
     }
 

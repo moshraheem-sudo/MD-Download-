@@ -127,6 +127,8 @@
     <string name="setting_facebook_engine_desc">Multi-strategy extractor for Reels, Watch, Share links &amp; HD/4K DASH</string>
     <string name="setting_okru_engine">OK.ru Media Extraction Engine</string>
     <string name="setting_okru_engine_desc">OdnoklassnikiIE multi-strategy extractor for MP4, WebM, HLS, DASH &amp; 4K</string>
+    <string name="setting_dailymotion_engine">Dailymotion Extraction &amp; HLS Engine</string>
+    <string name="setting_dailymotion_engine_desc">Resilient Dailymotion extractor with adaptive retry &amp; HLS segment recovery</string>
     <string name="clipboard_fb_detected">Facebook link detected from clipboard</string>
     <string name="clipboard_okru_detected">OK.ru link detected from clipboard</string>
     <string name="btn_analyze_now">Analyze Now</string>
