@@ -562,7 +562,14 @@ class DownloadEngine(
             // Task paused or cancelled cleanly
             notificationHelper.cancelNotification(downloadId)
         } catch (e: Exception) {
-            val errorMsg = e.localizedMessage ?: "Network or stream connection error"
+            val rawReason = e.localizedMessage ?: "Network or stream connection error"
+            val errorMsg = "${e.javaClass.simpleName}: $rawReason"
+            com.example.util.ErrorDiagnosticsHelper.recordError(
+                stage = "DOWNLOAD",
+                url = currentItem.sourceUrl.ifBlank { currentItem.downloadUrl },
+                error = e,
+                extra = "type=${currentItem.mediaType.name}, quality=${currentItem.quality}, format=${currentItem.containerFormat}, stream=${currentItem.downloadUrl.take(180)}"
+            )
             downloadDao.update(
                 currentItem.copy(
                     status = DownloadStatus.FAILED,
@@ -966,6 +973,19 @@ class DownloadEngine(
 
             if (targetFile.exists()) targetFile.delete()
             partFile.renameTo(targetFile)
+
+            // If user requested M4A audio from an HLS stream, extract the genuine audio track via MediaMuxer
+            if (activeItem.mediaType == MediaType.AUDIO && activeItem.containerFormat.equals("m4a", true)) {
+                val tempAudioSrc = File(safeDownloadDir, "${safeTitle}_hls_src_${downloadId}.tmp")
+                if (targetFile.renameTo(tempAudioSrc)) {
+                    val extracted = MediaMuxerHelper.extractAudioTrackToM4a(tempAudioSrc, targetFile)
+                    if (extracted) {
+                        tempAudioSrc.delete()
+                    } else {
+                        tempAudioSrc.renameTo(targetFile)
+                    }
+                }
+            }
 
             if (!MediaMuxerHelper.verifyMediaFilePlayable(targetFile, activeItem.mediaType == MediaType.AUDIO)) {
                 targetFile.delete()

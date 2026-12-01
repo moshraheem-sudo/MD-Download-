@@ -39,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -295,7 +296,24 @@ private fun QuickShareSheetContent(
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
                             color = MaterialTheme.colorScheme.error
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
+                        val shareContext = androidx.compose.ui.platform.LocalContext.current
+                        OutlinedButton(
+                            onClick = {
+                                val report = com.example.util.ErrorDiagnosticsHelper.formatExtractionBugReport(
+                                    url = sharedUrl,
+                                    errorMessage = errorMsg.orEmpty()
+                                )
+                                com.example.util.ErrorDiagnosticsHelper.copyReportToClipboard(
+                                    shareContext,
+                                    "IRQ Download Share Bug Report",
+                                    report
+                                )
+                            }
+                        ) {
+                            Text("نسخ تفاصيل الخلل", style = MaterialTheme.typography.labelMedium)
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
                         Button(onClick = { onOpenFullApp(sharedUrl) }) {
                             Text(stringResource(R.string.btn_open_in_browser), style = MaterialTheme.typography.labelMedium)
                         }

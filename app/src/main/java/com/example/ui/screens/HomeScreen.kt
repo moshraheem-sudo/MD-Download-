@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderZip
@@ -566,6 +567,35 @@ fun HomeScreen(
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        val report = com.example.util.ErrorDiagnosticsHelper.formatExtractionBugReport(
+                                            url = urlInput,
+                                            errorMessage = analysisError.orEmpty()
+                                        )
+                                        com.example.util.ErrorDiagnosticsHelper.copyReportToClipboard(
+                                            context,
+                                            "IRQ Download Extraction Bug Report",
+                                            report
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(38.dp),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ContentCopy,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "نسخ تفاصيل الخلل",
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
                                 Button(
                                     onClick = {
                                         val target = if (urlInput.isNotBlank()) urlInput else "https://m.youtube.com"

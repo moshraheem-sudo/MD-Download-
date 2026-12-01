@@ -299,6 +299,22 @@ object DailymotionMediaExtractionEngine {
             )
         }
 
+        if (!thumbUrl.isNullOrBlank() && thumbUrl.startsWith("http", true)) {
+            formats.add(
+                MediaFormatOption(
+                    formatId = "dm_cover_jpg",
+                    mediaType = MediaType.IMAGE,
+                    label = "Cover Photo (HD JPG)",
+                    resolutionOrQuality = "HD Cover",
+                    containerFormat = "jpg",
+                    estimatedSizeBytes = 250_000L,
+                    streamUrl = thumbUrl,
+                    hasAudio = false,
+                    hasVideo = false
+                )
+            )
+        }
+
         if (formats.isEmpty()) {
             return Result.failure(IllegalStateException("لم يتم العثور على صيغ تحميل متاحة من Dailymotion."))
         }

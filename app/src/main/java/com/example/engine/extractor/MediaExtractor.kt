@@ -215,10 +215,11 @@ object MediaExtractor {
                 return@withContext directResult
             }
 
-            Result.failure(
-                IllegalArgumentException("تعذر استخراج الوسائط من هذا الرابط. يرجى التحقق من أن الرابط عام وصالح.")
-            )
+            val fallbackErr = IllegalArgumentException("تعذر استخراج الوسائط من هذا الرابط. يرجى التحقق من أن الرابط عام وصالح.")
+            com.example.util.ErrorDiagnosticsHelper.recordError("EXTRACTION", validUrl, fallbackErr)
+            Result.failure(fallbackErr)
         } catch (e: Exception) {
+            com.example.util.ErrorDiagnosticsHelper.recordError("EXTRACTION", rawUrl, e)
             Result.failure(e)
         }
     }
@@ -2001,6 +2002,21 @@ object MediaExtractor {
                     hasVideo = false
                 )
             )
+            if (!thumbnailUrl.isNullOrBlank() && thumbnailUrl.startsWith("http", true)) {
+                formatsList.add(
+                    MediaFormatOption(
+                        formatId = "yt_thumb_jpg",
+                        mediaType = MediaType.IMAGE,
+                        label = "Video Thumbnail (HD JPG)",
+                        resolutionOrQuality = "HD Cover",
+                        containerFormat = "jpg",
+                        estimatedSizeBytes = 250_000L,
+                        streamUrl = thumbnailUrl,
+                        hasAudio = false,
+                        hasVideo = false
+                    )
+                )
+            }
 
             // 3. Also check On-Device InnerTube / Piped for instant preview stream
             if (videoId.isNotBlank()) {

@@ -292,6 +292,22 @@ object OdnoklassnikiMediaExtractionEngine {
             ?: if (videoId.isNotBlank()) "OK.ru Video ($videoId)" else "OK.ru Video"
         val finalAuthor = bestPublisherName?.takeIf { it.isNotBlank() } ?: "Odnoklassniki"
 
+        val finalFormats = if (!bestThumb.isNullOrBlank() && bestThumb.startsWith("http", true)) {
+            formats + MediaFormatOption(
+                formatId = "ok_cover_jpg",
+                mediaType = MediaType.IMAGE,
+                label = "Cover Photo (HD JPG)",
+                resolutionOrQuality = "HD Cover",
+                containerFormat = "jpg",
+                estimatedSizeBytes = 250_000L,
+                streamUrl = bestThumb,
+                hasAudio = false,
+                hasVideo = false
+            )
+        } else {
+            formats
+        }
+
         return Result.success(
             MediaMetadata(
                 url = rawUrl,
@@ -299,7 +315,7 @@ object OdnoklassnikiMediaExtractionEngine {
                 author = finalAuthor,
                 durationSeconds = bestDuration,
                 thumbnailUrl = bestThumb,
-                formats = formats,
+                formats = finalFormats,
                 publisherId = bestPublisherId
             )
         )
