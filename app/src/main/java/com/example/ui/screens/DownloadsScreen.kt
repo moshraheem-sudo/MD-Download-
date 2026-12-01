@@ -18,16 +18,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -35,9 +42,12 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -48,9 +58,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,52 +100,59 @@ fun DownloadsScreen(
     val activeDownloads by viewModel.activeDownloads.collectAsState()
     val completedDownloads by viewModel.completedDownloads.collectAsState()
     val failedDownloads by viewModel.failedDownloads.collectAsState()
+    val selectedMediaFilter by viewModel.libraryFilter.collectAsState()
 
     val tabs = listOf(
         stringResource(R.string.tab_all) to allDownloads.size,
         stringResource(R.string.tab_active) to activeDownloads.size,
-        stringResource(R.string.tab_completed) to completedDownloads.size,
         stringResource(R.string.tab_failed) to failedDownloads.size
     )
 
-    val currentList = when (currentTab) {
+    val safeTab = currentTab.coerceIn(0, tabs.lastIndex)
+    val statusFilteredList = when (safeTab) {
         1 -> activeDownloads
-        2 -> completedDownloads
-        3 -> failedDownloads
+        2 -> failedDownloads
         else -> allDownloads
+    }
+    val currentList = if (selectedMediaFilter == null) {
+        statusFilteredList
+    } else {
+        statusFilteredList.filter { it.mediaType == selectedMediaFilter }
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        // Top Header - pulled directly flush to the app name top bar
+        // Top Header - compact and clean
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, top = 0.dp, end = 16.dp, bottom = 2.dp),
+                .padding(start = 14.dp, top = 0.dp, end = 14.dp, bottom = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = stringResource(R.string.downloads_title),
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
+                style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
                 fontWeight = FontWeight.Bold
             )
 
             if (completedDownloads.isNotEmpty()) {
                 OutlinedButton(
                     onClick = { viewModel.clearCompleted() },
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.testTag("clear_completed_button")
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier
+                        .height(30.dp)
+                        .testTag("clear_completed_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.DeleteSweep,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = stringResource(R.string.clear_completed),
-                        style = MaterialTheme.typography.labelSmall
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp)
                     )
                 }
             }
@@ -139,43 +160,86 @@ fun DownloadsScreen(
 
         // Tab Row
         TabRow(
-            selectedTabIndex = currentTab,
+            selectedTabIndex = safeTab,
             containerColor = MaterialTheme.colorScheme.background,
             contentColor = MaterialTheme.colorScheme.primary,
             modifier = Modifier.fillMaxWidth()
         ) {
             tabs.forEachIndexed { index, (title, count) ->
                 Tab(
-                    selected = currentTab == index,
+                    selected = safeTab == index,
                     onClick = { viewModel.setDownloadsTab(index) },
                     text = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = title,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 12.sp,
-                                    fontWeight = if (currentTab == index) FontWeight.Bold else FontWeight.Normal
+                                    fontSize = 11.sp,
+                                    fontWeight = if (safeTab == index) FontWeight.Bold else FontWeight.Normal
                                 ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             if (count > 0) {
-                                Spacer(modifier = Modifier.width(4.dp))
+                                Spacer(modifier = Modifier.width(3.dp))
                                 Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (currentTab == index) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (safeTab == index) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
                                 ) {
                                     Text(
                                         text = count.toString(),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp),
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
                         }
                     },
-                    modifier = Modifier.testTag("downloads_tab_$index")
+                    modifier = Modifier
+                        .height(38.dp)
+                        .testTag("downloads_tab_$index")
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        // Media Type Filter Chips (All / Videos / Photos / Audio) for clear categorization & full history
+        val videoCount = statusFilteredList.count { it.mediaType == MediaType.VIDEO }
+        val imageCount = statusFilteredList.count { it.mediaType == MediaType.IMAGE }
+        val audioCount = statusFilteredList.count { it.mediaType == MediaType.AUDIO }
+        val mediaFilters = listOf(
+            Triple(null, "${stringResource(R.string.filter_all)} (${statusFilteredList.size})", Icons.Default.Download),
+            Triple(MediaType.VIDEO, "${stringResource(R.string.filter_video)} ($videoCount)", Icons.Default.Videocam),
+            Triple(MediaType.IMAGE, "${stringResource(R.string.filter_image)} ($imageCount)", Icons.Default.Image),
+            Triple(MediaType.AUDIO, "${stringResource(R.string.filter_audio)} ($audioCount)", Icons.Default.MusicNote)
+        )
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            items(mediaFilters) { (typeFilter, label, icon) ->
+                FilterChip(
+                    selected = selectedMediaFilter == typeFilter,
+                    onClick = { viewModel.setLibraryFilter(typeFilter) },
+                    modifier = Modifier.height(30.dp),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 )
             }
         }
@@ -256,7 +320,7 @@ fun DownloadTaskCard(
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(10.dp)) {
             // Title & Format Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -264,43 +328,51 @@ fun DownloadTaskCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(7.dp))
                         .background(
-                            if (item.mediaType == MediaType.VIDEO) Color(0xFF1E3A8A) else Color(0xFF581C87)
+                            when (item.mediaType) {
+                                MediaType.VIDEO -> Color(0xFF1E3A8A)
+                                MediaType.IMAGE -> Color(0xFF0F766E)
+                                MediaType.AUDIO -> Color(0xFF581C87)
+                            }
                         ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (item.mediaType == MediaType.VIDEO) Icons.Default.Videocam else Icons.Default.MusicNote,
+                        imageVector = when (item.mediaType) {
+                            MediaType.VIDEO -> Icons.Default.Videocam
+                            MediaType.IMAGE -> Icons.Default.Image
+                            MediaType.AUDIO -> Icons.Default.MusicNote
+                        },
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
 
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = item.title,
                         style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            lineHeight = 17.sp
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp
                         ),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
                             text = "${item.quality} • ${item.containerFormat.uppercase()}",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
+                                fontSize = 9.8.sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
                             color = MaterialTheme.colorScheme.primary
@@ -308,7 +380,7 @@ fun DownloadTaskCard(
 
                         // Status pill inline below title so it never collides with long titles
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = RoundedCornerShape(5.dp),
                             color = when (item.status) {
                                 DownloadStatus.COMPLETED -> StatusSuccess.copy(alpha = 0.15f)
                                 DownloadStatus.DOWNLOADING -> CyanStream.copy(alpha = 0.15f)
@@ -320,7 +392,7 @@ fun DownloadTaskCard(
                             Text(
                                 text = item.status.getLocalizedName(),
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.5.sp,
+                                    fontSize = 9.5.sp,
                                     fontWeight = FontWeight.Bold
                                 ),
                                 color = when (item.status) {
@@ -330,9 +402,16 @@ fun DownloadTaskCard(
                                     DownloadStatus.FAILED -> StatusError
                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 },
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
+
+                        Text(
+                            text = FormatUtils.formatDate(item.completedAt ?: item.createdAt),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.2.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
                     }
                 }
             }
@@ -460,7 +539,7 @@ fun DownloadTaskCard(
                     )
 
                     Row {
-                        // Play button using in-app built-in Media Player
+                        // Play / View button using in-app built-in Media Player & Image Viewer
                         IconButton(
                             onClick = onPlay,
                             modifier = Modifier
@@ -468,8 +547,8 @@ fun DownloadTaskCard(
                                 .testTag("play_btn_${item.id}")
                         ) {
                             Icon(
-                                imageVector = Icons.Default.PlayArrow,
-                                contentDescription = "Play",
+                                imageVector = if (item.mediaType == MediaType.IMAGE) Icons.Default.Image else Icons.Default.PlayArrow,
+                                contentDescription = if (item.mediaType == MediaType.IMAGE) "عرض الصورة" else "Play",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -509,6 +588,9 @@ fun DownloadTaskCard(
                     }
                 }
             } else if (item.status == DownloadStatus.FAILED) {
+                val diagContext = LocalContext.current
+                var showDiagDialog by remember { mutableStateOf(false) }
+
                 // Failed Task Details & Actions
                 if (!item.errorMessage.isNullOrBlank()) {
                     Text(
@@ -516,36 +598,127 @@ fun DownloadTaskCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = StatusError,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable { showDiagDialog = true }
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                 }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
-                        onClick = onRetry,
-                        modifier = Modifier.testTag("retry_btn_${item.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Retry",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(
+                            onClick = { showDiagDialog = true },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.BugReport,
+                                contentDescription = "تفاصيل الخلل",
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "تفاصيل الخلل",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        IconButton(
+                            onClick = {
+                                val report = com.example.util.ErrorDiagnosticsHelper.formatDownloadBugReport(item)
+                                com.example.util.ErrorDiagnosticsHelper.copyReportToClipboard(
+                                    diagContext,
+                                    "IRQ Download Bug Report",
+                                    report
+                                )
+                            },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = "نسخ الخلل",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
 
-                    IconButton(
-                        onClick = onDelete,
-                        modifier = Modifier.testTag("delete_failed_btn_${item.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = "Delete",
-                            tint = MaterialTheme.colorScheme.error
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onRetry,
+                            modifier = Modifier.testTag("retry_btn_${item.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Retry",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        IconButton(
+                            onClick = onDelete,
+                            modifier = Modifier.testTag("delete_failed_btn_${item.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Delete",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
+                }
+
+                if (showDiagDialog) {
+                    val fullReport = remember(item.id, item.errorMessage, item.downloadUrl) {
+                        com.example.util.ErrorDiagnosticsHelper.formatDownloadBugReport(item)
+                    }
+                    AlertDialog(
+                        onDismissRequest = { showDiagDialog = false },
+                        title = {
+                            Text(
+                                text = "تقرير تشخيص الخلل",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        text = {
+                            SelectionContainer {
+                                Text(
+                                    text = fullReport,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                    modifier = Modifier.verticalScroll(rememberScrollState())
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    com.example.util.ErrorDiagnosticsHelper.copyReportToClipboard(
+                                        diagContext,
+                                        "IRQ Download Bug Report",
+                                        fullReport
+                                    )
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ContentCopy,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("نسخ الخلل")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showDiagDialog = false }) {
+                                Text("إغلاق")
+                            }
+                        }
+                    )
                 }
             }
         }

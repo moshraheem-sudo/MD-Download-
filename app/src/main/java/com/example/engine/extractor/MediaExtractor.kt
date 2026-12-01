@@ -3,6 +3,16 @@ package com.example.engine.extractor
 import com.example.data.model.MediaFormatOption
 import com.example.data.model.MediaMetadata
 import com.example.data.model.MediaType
+import com.example.engine.extractor.dailymotion.DailymotionMediaExtractionEngine
+import com.example.engine.extractor.facebook.FacebookMediaExtractionEngine
+import com.example.engine.extractor.facebook.FacebookUrlResolver
+import com.example.engine.extractor.instagram.InstagramUnifiedMediaEngine
+import com.example.engine.extractor.okru.OdnoklassnikiMediaExtractionEngine
+import com.example.engine.extractor.okru.OdnoklassnikiUrlResolver
+import com.example.engine.extractor.universal.UniversalMediaExtractionEngine
+import com.example.engine.torrent.TorrentEngine
+import com.example.engine.torrent.TorrentParser
+import com.example.util.FeatureFlags
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -61,8 +71,16 @@ object MediaExtractor {
         "(?:https?://)?(?:www\\.|[a-z]{2}\\.)?(?:pinterest\\.[a-z.]+|pin\\.it)/(?:pin/)?([A-Za-z0-9_-]+)"
     )
 
+    private val DAILYMOTION_PATTERN = Pattern.compile(
+        "(?:https?://)?(?:www\\.|m\\.)?(?:dailymotion\\.com/(?:embed/)?video/|dai\\.ly/)([a-zA-Z0-9]+)"
+    )
+
     fun sanitizeAndExtractUrl(input: String): String {
         val trimmed = input.trim()
+        val magnetMatcher = Pattern.compile("magnet:\\?[^\\s\"'<>]+", Pattern.CASE_INSENSITIVE).matcher(trimmed)
+        if (magnetMatcher.find()) {
+            return magnetMatcher.group(0) ?: trimmed
+        }
         val matcher = Pattern.compile("https?://[a-zA-Z0-9.-]+(?:/[^\\s\"'<>{}|\\[\\]^`]*)?").matcher(trimmed)
         if (matcher.find()) {
             return matcher.group(0) ?: trimmed
@@ -77,35 +95,36 @@ object MediaExtractor {
                 return@withContext Result.failure(IllegalArgumentException("URL is empty"))
             }
 
-            // Normalize URL scheme
-            val validUrl = if (!cleanUrl.startsWith("http://", true) && !cleanUrl.startsWith("https://", true)) {
+            // 0. Magnet / Torrent links
+            if (TorrentParser.isTorrentOrMagnet(cleanUrl)) {
+                return@withContext TorrentEngine.extract(cleanUrl)
+            }
+
+            // Normalize URL scheme & enforce SSRF/scheme security guard
+            val candidateUrl = if (!cleanUrl.startsWith("http://", true) && !cleanUrl.startsWith("https://", true)) {
                 "https://$cleanUrl"
             } else {
                 cleanUrl
             }
+            val validUrl = com.example.util.SecurityGuard.sanitizeExternalUrl(candidateUrl)
+                ?: return@withContext Result.failure(IllegalArgumentException("رابط غير آمن أو غير صالح."))
 
-            // Reject platforms explicitly removed per user requirement (Facebook, OK.ru, Twitter/X, Pinterest)
-            val isExcludedPlatform = FACEBOOK_PATTERN.matcher(validUrl).find() ||
-                validUrl.contains("facebook.com", true) ||
-                validUrl.contains("fb.watch", true) ||
-                validUrl.contains("fb.com", true) ||
-                OK_RU_PATTERN.matcher(validUrl).find() ||
-                validUrl.contains("ok.ru", true) ||
-                validUrl.contains("odnoklassniki.ru", true) ||
-                TWITTER_PATTERN.matcher(validUrl).find() ||
-                validUrl.contains("twitter.com", true) ||
-                validUrl.contains("x.com", true) ||
-                PINTEREST_PATTERN.matcher(validUrl).find() ||
-                validUrl.contains("pinterest", true) ||
-                validUrl.contains("pin.it", true)
-
-            if (isExcludedPlatform) {
-                return@withContext Result.failure(
-                    IllegalArgumentException("تم إلغاء دعم هذا الموقع لعدم استقراره. يدعم هذا التطبيق حالياً وبشكل احترافي فائق السرعة فقط: تيك توك (TikTok)، انستغرام (Instagram)، ويوتيوب (YouTube).")
-                )
+            // 1. Facebook (Dedicated Multi-Strategy Engine behind Feature Flag)
+            if (FacebookUrlResolver.isFacebookUrl(validUrl) || FACEBOOK_PATTERN.matcher(validUrl).find()) {
+                if (FeatureFlags.isFacebookEngineEnabled()) {
+                    return@withContext FacebookMediaExtractionEngine.extract(validUrl)
+                } else {
+                    val legacyFbResult = extractFacebook(validUrl)
+                    if (legacyFbResult.isSuccess) {
+                        return@withContext legacyFbResult
+                    }
+                    return@withContext Result.failure(
+                        IllegalStateException("محرك فيسبوك المتقدم معطل حالياً من الإعدادات. يمكنك تفعيله أو استخدام المتصفح المدمج.")
+                    )
+                }
             }
 
-            // 1. TikTok (TikTok Web, vt.tiktok, vm.tiktok, t/...)
+            // 2. TikTok (TikTok Web, vt.tiktok, vm.tiktok, t/...)
             if (TIKTOK_PATTERN.matcher(validUrl).find() || validUrl.contains("tiktok.com", true)) {
                 val tiktokResult = extractTikTok(validUrl)
                 if (tiktokResult.isSuccess) {
@@ -113,18 +132,67 @@ object MediaExtractor {
                 }
             }
 
-            // 2. Instagram (reels, posts, tv, stories)
-            val igMatcher = INSTAGRAM_PATTERN.matcher(validUrl)
-            val isIgMatch = igMatcher.find()
-            if (isIgMatch || validUrl.contains("instagram.com", true) || validUrl.contains("instagr.am", true)) {
-                val shortcode = if (isIgMatch) igMatcher.group(1) ?: "" else extractInstagramShortcode(validUrl)
-                val igResult = extractInstagram(validUrl, shortcode)
-                if (igResult.isSuccess) {
-                    return@withContext igResult
+            // 3. Instagram (Unified Instagram Media Engine: Video, Reels, Photo, Carousel, Audio)
+            if (InstagramUnifiedMediaEngine.isInstagramUrl(validUrl) || INSTAGRAM_PATTERN.matcher(validUrl).find()) {
+                val unifiedIg = InstagramUnifiedMediaEngine.extract(validUrl)
+                if (unifiedIg.isSuccess) return@withContext unifiedIg
+                val igMatcher = INSTAGRAM_PATTERN.matcher(validUrl)
+                val shortcode = if (igMatcher.find()) igMatcher.group(1) ?: "" else extractInstagramShortcode(validUrl)
+                val legacyIg = extractInstagram(validUrl, shortcode)
+                if (legacyIg.isSuccess) return@withContext legacyIg
+                return@withContext unifiedIg
+            }
+
+            // 4. Twitter / X
+            val twMatcher = TWITTER_PATTERN.matcher(validUrl)
+            if (twMatcher.find() || validUrl.contains("twitter.com", true) || validUrl.contains("x.com", true)) {
+                val m = TWITTER_PATTERN.matcher(validUrl)
+                val statusId = if (m.find()) m.group(1) ?: "" else ""
+                val twResult = extractTwitter(validUrl, statusId)
+                if (twResult.isSuccess) {
+                    return@withContext twResult
                 }
             }
 
-            // 3. YouTube (videos, shorts, youtu.be, music)
+            // 5. OK.ru (Dedicated Odnoklassniki Engine behind Feature Flag)
+            if (OdnoklassnikiUrlResolver.isOkRuUrl(validUrl) ||
+                OK_RU_PATTERN.matcher(validUrl).find() ||
+                validUrl.contains("ok.ru", true) ||
+                validUrl.contains("odnoklassniki.ru", true)
+            ) {
+                if (FeatureFlags.isOkRuEngineEnabled()) {
+                    return@withContext OdnoklassnikiMediaExtractionEngine.extract(validUrl)
+                } else {
+                    val okResult = extractOkRu(validUrl)
+                    if (okResult.isSuccess) {
+                        return@withContext okResult
+                    }
+                }
+            }
+
+            // 6. Pinterest
+            if (PINTEREST_PATTERN.matcher(validUrl).find() || validUrl.contains("pinterest", true) || validUrl.contains("pin.it", true)) {
+                val pinResult = extractPinterest(validUrl)
+                if (pinResult.isSuccess) {
+                    return@withContext pinResult
+                }
+            }
+
+            // 7. Dailymotion (Dedicated Dailymotion Engine behind Feature Flag)
+            if (DailymotionMediaExtractionEngine.isDailymotionUrl(validUrl) ||
+                DAILYMOTION_PATTERN.matcher(validUrl).find()
+            ) {
+                if (FeatureFlags.isDailymotionEngineEnabled()) {
+                    return@withContext DailymotionMediaExtractionEngine.extract(validUrl)
+                } else {
+                    val dmResult = extractDailymotion(validUrl)
+                    if (dmResult.isSuccess) {
+                        return@withContext dmResult
+                    }
+                }
+            }
+
+            // 8. YouTube (videos, shorts, youtu.be, music)
             val ytMatcher = YOUTUBE_PATTERN.matcher(validUrl)
             if (ytMatcher.find() || validUrl.contains("youtube.com", true) || validUrl.contains("youtu.be", true)) {
                 val matcher = YOUTUBE_PATTERN.matcher(validUrl)
@@ -135,16 +203,25 @@ object MediaExtractor {
                 }
             }
 
-            // 4. Direct media stream probe (Direct media files e.g. .mp4, .mp3, .m4a, .webm)
+            // 9. Universal Extractor Registry (Reddit, Vimeo, Archive.org, Wikimedia, VK, Rumble, SoundCloud, Bilibili, Tumblr, Snapchat)
+            if (FeatureFlags.isUniversalRegistryEnabled()) {
+                val registryResult = UniversalMediaExtractionEngine.extractWithRegistry(validUrl)
+                if (registryResult != null && registryResult.isSuccess) {
+                    return@withContext registryResult
+                }
+            }
+
+            // 10. Direct media stream probe (Direct media files e.g. .mp4, .mp3, .m4a, .webm, .jpg)
             val directResult = probeGenericMedia(validUrl)
             if (directResult.isSuccess) {
                 return@withContext directResult
             }
 
-            Result.failure(
-                IllegalArgumentException("تعذر استخراج الوسائط. يرجى التأكد من أن الرابط من يوتيوب، تيك توك، أو انستغرام ويعمل بشكل علني.")
-            )
+            val fallbackErr = IllegalArgumentException("تعذر استخراج الوسائط من هذا الرابط. يرجى التحقق من أن الرابط عام وصالح.")
+            com.example.util.ErrorDiagnosticsHelper.recordError("EXTRACTION", validUrl, fallbackErr)
+            Result.failure(fallbackErr)
         } catch (e: Exception) {
+            com.example.util.ErrorDiagnosticsHelper.recordError("EXTRACTION", rawUrl, e)
             Result.failure(e)
         }
     }
@@ -205,13 +282,38 @@ object MediaExtractor {
                             val hdPlayUrl = normalizeTikWmUrl(data.optString("hdplay"))
                             val wmPlayUrl = normalizeTikWmUrl(data.optString("wmplay"))
                             val musicUrl = normalizeTikWmUrl(data.optString("music"))
+                            val imagesArray = data.optJSONArray("images")
+                            val hasPhotoSlides = imagesArray != null && imagesArray.length() > 0
 
                             val formatsList = mutableListOf<MediaFormatOption>()
 
-                            // HD 1080p No-Watermark MP4
+                            // TikTok Photo Mode / Slideshow images (avoid dark/blank video fallback)
+                            if (imagesArray != null && imagesArray.length() > 0) {
+                                for (imgIdx in 0 until imagesArray.length()) {
+                                    val rawImg = imagesArray.optString(imgIdx)
+                                    val imgUrl = normalizeTikWmUrl(rawImg)
+                                    if (imgUrl.startsWith("http", true)) {
+                                        formatsList.add(
+                                            MediaFormatOption(
+                                                formatId = "tt_img_$imgIdx",
+                                                mediaType = MediaType.IMAGE,
+                                                label = "Photo ${imgIdx + 1} (HD JPG)",
+                                                resolutionOrQuality = "Original Photo",
+                                                containerFormat = "jpg",
+                                                estimatedSizeBytes = 1_500_000L,
+                                                streamUrl = imgUrl,
+                                                hasAudio = false,
+                                                hasVideo = false
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+
+                            // HD 1080p No-Watermark MP4 (only when not a photo-only slideshow)
                             val bestStream = hdPlayUrl.ifBlank { playUrl }.ifBlank { wmPlayUrl }
                             val sdStream = playUrl.ifBlank { hdPlayUrl }.ifBlank { wmPlayUrl }
-                            if (bestStream.isNotBlank()) {
+                            if (!hasPhotoSlides && bestStream.isNotBlank()) {
                                 formatsList.add(
                                     MediaFormatOption(
                                         formatId = "tt_1080p",
@@ -755,7 +857,7 @@ object MediaExtractor {
                         val encodedVars = URLEncoder.encode(variablesJson, StandardCharsets.UTF_8.toString())
                         val postBody = "av=0&__d=www&__user=0&__a=1&variables=$encodedVars&doc_id=$docId"
 
-                        val req = Request.Builder()
+                        val reqBuilder = Request.Builder()
                             .url("https://www.instagram.com/graphql/query")
                             .header("Accept", "*/*")
                             .header("Content-Type", "application/x-www-form-urlencoded")
@@ -765,7 +867,10 @@ object MediaExtractor {
                             .header("X-CSRFToken", "missing")
                             .header("Referer", "https://www.instagram.com/reel/$code/")
                             .post(postBody.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
-                            .build()
+                        com.example.util.BrowserSessionManager.getCookieHeaderForUrl(url)?.let { cookie ->
+                            reqBuilder.header("Cookie", cookie)
+                        }
+                        val req = reqBuilder.build()
 
                         val resp = httpClient.newCall(req).execute()
                         if (resp.isSuccessful) {
@@ -834,7 +939,7 @@ object MediaExtractor {
                                         }
                                     }
 
-                                    // Check carousel_media if it's a multi-slide post
+                                    // Check carousel_media if it's a multi-slide post (videos & photos)
                                     val carousel = item.optJSONArray("carousel_media")
                                     if (formats.isEmpty() && carousel != null && carousel.length() > 0) {
                                         for (cIdx in 0 until carousel.length()) {
@@ -854,6 +959,24 @@ object MediaExtractor {
                                                             streamUrl = vUrl,
                                                             hasAudio = true,
                                                             hasVideo = true
+                                                        )
+                                                    )
+                                                }
+                                            } else {
+                                                val cImgs = slide.optJSONObject("image_versions2")?.optJSONArray("candidates")
+                                                val imgUrl = cImgs?.optJSONObject(0)?.optString("url").orEmpty()
+                                                if (imgUrl.startsWith("http", true)) {
+                                                    formats.add(
+                                                        MediaFormatOption(
+                                                            formatId = "ig_carousel_img_$cIdx",
+                                                            mediaType = MediaType.IMAGE,
+                                                            label = "Slide ${cIdx + 1} Photo (HD JPG)",
+                                                            resolutionOrQuality = "Original Photo",
+                                                            containerFormat = "jpg",
+                                                            estimatedSizeBytes = 1_800_000L,
+                                                            streamUrl = imgUrl,
+                                                            hasAudio = false,
+                                                            hasVideo = false
                                                         )
                                                     )
                                                 }
@@ -919,9 +1042,7 @@ object MediaExtractor {
                 val candidatePages = listOf(
                     "https://www.instagram.com/reel/$code/embed/captioned/" to DESKTOP_USER_AGENT,
                     "https://www.instagram.com/p/$code/embed/captioned/" to DESKTOP_USER_AGENT,
-                    "https://vxinstagram.com/reel/$code" to "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)",
-                    "https://vxinstagram.com/p/$code" to "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)",
-                    "https://instagramez.com/reel/$code" to "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)"
+                    "https://ddinstagram.com/reel/$code" to "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)"
                 )
 
                 for ((pageUrl, ua) in candidatePages) {
@@ -1113,7 +1234,40 @@ object MediaExtractor {
                         thumbUrl = video.optString("thumbnail_url")
                         val duration = video.optLong("duration", 30L)
 
-                        if (streamUrl.isNotBlank()) {
+                        val variants = video.optJSONArray("variants")
+                        if (variants != null && variants.length() > 0) {
+                            val mp4Variants = mutableListOf<Pair<Int, String>>()
+                            for (vi in 0 until variants.length()) {
+                                val vObj = variants.optJSONObject(vi) ?: continue
+                                val cType = vObj.optString("content_type")
+                                val vUrl = vObj.optString("url")
+                                val bitrate = vObj.optInt("bitrate", 0)
+                                if (cType.contains("mp4", true) && vUrl.startsWith("http", true)) {
+                                    mp4Variants.add(bitrate to vUrl)
+                                }
+                            }
+                            mp4Variants.sortedByDescending { it.first }.forEachIndexed { idx, (bitrate, vUrl) ->
+                                val qLabel = when {
+                                    idx == 0 && bitrate >= 1_500_000 -> "1080p FHD"
+                                    bitrate >= 800_000 -> "720p HD"
+                                    bitrate >= 400_000 -> "480p"
+                                    else -> "360p"
+                                }
+                                formatsList.add(
+                                    MediaFormatOption(
+                                        formatId = "tw_video_$idx",
+                                        mediaType = MediaType.VIDEO,
+                                        label = "$qLabel MP4",
+                                        resolutionOrQuality = qLabel,
+                                        containerFormat = "mp4",
+                                        estimatedSizeBytes = ((bitrate.coerceAtLeast(500_000) / 8L) * duration).coerceAtLeast(1_500_000L),
+                                        streamUrl = vUrl
+                                    )
+                                )
+                            }
+                        }
+
+                        if (formatsList.isEmpty() && streamUrl.isNotBlank()) {
                             formatsList.add(
                                 MediaFormatOption(
                                     formatId = "tw_video_hd",
@@ -1125,6 +1279,10 @@ object MediaExtractor {
                                     streamUrl = streamUrl
                                 )
                             )
+                        }
+
+                        val bestAudioUrl = formatsList.firstOrNull { it.mediaType == MediaType.VIDEO }?.streamUrl ?: streamUrl
+                        if (bestAudioUrl.isNotBlank()) {
                             formatsList.add(
                                 MediaFormatOption(
                                     formatId = "tw_audio",
@@ -1133,18 +1291,45 @@ object MediaExtractor {
                                     resolutionOrQuality = "High Quality",
                                     containerFormat = "mp3",
                                     estimatedSizeBytes = 2_500_000L,
-                                    streamUrl = streamUrl,
+                                    streamUrl = bestAudioUrl,
                                     hasVideo = false
                                 )
                             )
                         }
+                    }
 
+                    // Also extract X/Twitter Photos when present
+                    val photosArray = mediaObj?.optJSONArray("photos")
+                    if (photosArray != null && photosArray.length() > 0) {
+                        for (pi in 0 until photosArray.length()) {
+                            val pObj = photosArray.optJSONObject(pi) ?: continue
+                            val pUrl = pObj.optString("url")
+                            if (pUrl.startsWith("http", true)) {
+                                if (thumbUrl.isNullOrBlank()) thumbUrl = pUrl
+                                formatsList.add(
+                                    MediaFormatOption(
+                                        formatId = "tw_photo_$pi",
+                                        mediaType = MediaType.IMAGE,
+                                        label = "Photo ${pi + 1} (HD JPG)",
+                                        resolutionOrQuality = "Original Photo",
+                                        containerFormat = "jpg",
+                                        estimatedSizeBytes = 1_500_000L,
+                                        streamUrl = pUrl,
+                                        hasAudio = false,
+                                        hasVideo = false
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    if (formatsList.isNotEmpty()) {
                         return Result.success(
                             MediaMetadata(
                                 url = url,
                                 title = text.take(60),
                                 author = author,
-                                durationSeconds = duration,
+                                durationSeconds = 30L,
                                 thumbnailUrl = thumbUrl,
                                 formats = formatsList
                             )
@@ -1533,7 +1718,135 @@ object MediaExtractor {
     }
 
     /* -------------------------------------------------------------------------
-     * 7. YouTube Extractor (oEmbed Metadata + Multi-Quality Cloud Engine + Direct Piped Host)
+     * 7. Dailymotion Extractor (Official Player Metadata API)
+     * ------------------------------------------------------------------------- */
+    private suspend fun extractDailymotion(url: String): Result<MediaMetadata> {
+        return try {
+            val resolved = if (url.contains("dai.ly", true)) resolveRedirects(url) else url
+            val m = DAILYMOTION_PATTERN.matcher(resolved)
+            val videoId = if (m.find()) m.group(1) ?: "" else ""
+            if (videoId.isBlank()) {
+                return Result.failure(IllegalArgumentException("تعذر استخراج معرف فيديو Dailymotion."))
+            }
+
+            val metaUrl = "https://www.dailymotion.com/player/metadata/video/$videoId"
+            val req = Request.Builder()
+                .url(metaUrl)
+                .header("User-Agent", DESKTOP_USER_AGENT)
+                .header("Referer", "https://www.dailymotion.com/")
+                .header("Accept", "application/json")
+                .build()
+            val resp = httpClient.newCall(req).execute()
+            val body = if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+            resp.close()
+
+            if (!body.startsWith("{")) {
+                return Result.failure(IllegalStateException("تعذر جلب بيانات فيديو Dailymotion."))
+            }
+
+            val root = JSONObject(body)
+            val errObj = root.optJSONObject("error")
+            if (errObj != null) {
+                val msg = errObj.optString("message").ifBlank { "Dailymotion video unavailable" }
+                return Result.failure(IllegalStateException(msg))
+            }
+
+            val title = root.optString("title").ifBlank { "Dailymotion Video ($videoId)" }
+            val author = root.optJSONObject("owner")?.optString("screenname")?.ifBlank { "Dailymotion" } ?: "Dailymotion"
+            val duration = root.optLong("duration", 60L)
+            val posters = root.optJSONObject("posters")
+            val thumbUrl = posters?.optString("720")?.ifBlank { posters.optString("480") }?.ifBlank { null }
+
+            val formatsList = mutableListOf<MediaFormatOption>()
+            val qualities = root.optJSONObject("qualities")
+            val qualityOrder = listOf("2160", "1440", "1080", "720", "480", "380", "240", "auto")
+
+            if (qualities != null) {
+                for (qKey in qualityOrder) {
+                    val arr = qualities.optJSONArray(qKey) ?: continue
+                    var chosenStream: String? = null
+                    var container = "mp4"
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        val type = item.optString("type").lowercase()
+                        val sUrl = item.optString("url")
+                        if (!sUrl.startsWith("http", true)) continue
+                        if (type.contains("mp4")) {
+                            chosenStream = sUrl
+                            container = "mp4"
+                            break
+                        } else if (type.contains("mpegurl") && chosenStream == null) {
+                            chosenStream = sUrl
+                            container = "mp4"
+                        }
+                    }
+                    if (!chosenStream.isNullOrBlank()) {
+                        val qLabel = when (qKey) {
+                            "2160" -> "2160p 4K"
+                            "1440" -> "1440p 2K"
+                            "1080" -> "1080p FHD"
+                            "720" -> "720p HD"
+                            "480" -> "480p"
+                            "380" -> "360p"
+                            "240" -> "240p"
+                            else -> "Auto HD"
+                        }
+                        val heightNum = qKey.toIntOrNull() ?: 720
+                        formatsList.add(
+                            MediaFormatOption(
+                                formatId = "dm_$qKey",
+                                mediaType = MediaType.VIDEO,
+                                label = "$qLabel MP4",
+                                resolutionOrQuality = qLabel,
+                                containerFormat = container,
+                                estimatedSizeBytes = (duration.coerceAtLeast(20L) * heightNum * 1_100L),
+                                streamUrl = chosenStream,
+                                hasAudio = true,
+                                hasVideo = true
+                            )
+                        )
+                    }
+                }
+            }
+
+            val topStream = formatsList.firstOrNull()?.streamUrl
+            if (!topStream.isNullOrBlank()) {
+                formatsList.add(
+                    MediaFormatOption(
+                        formatId = "dm_audio_mp3",
+                        mediaType = MediaType.AUDIO,
+                        label = "Audio Track (MP3)",
+                        resolutionOrQuality = "192 kbps MP3",
+                        containerFormat = "mp3",
+                        estimatedSizeBytes = (duration.coerceAtLeast(20L) * 24_000L),
+                        streamUrl = topStream,
+                        hasAudio = true,
+                        hasVideo = false
+                    )
+                )
+            }
+
+            if (formatsList.isEmpty()) {
+                return Result.failure(IllegalStateException("لم يتم العثور على صيغ تحميل متاحة من Dailymotion."))
+            }
+
+            Result.success(
+                MediaMetadata(
+                    url = url,
+                    title = title,
+                    author = author,
+                    durationSeconds = duration,
+                    thumbnailUrl = thumbUrl,
+                    formats = formatsList
+                )
+            )
+        } catch (e: Exception) {
+            Result.failure(Exception("تعذر استخراج فيديو Dailymotion: ${e.localizedMessage}"))
+        }
+    }
+
+    /* -------------------------------------------------------------------------
+     * 8. YouTube Extractor (oEmbed Metadata + Multi-Quality Cloud Engine + Direct Piped Host)
      * ------------------------------------------------------------------------- */
     private suspend fun extractYouTube(validUrl: String, videoId: String): Result<MediaMetadata> {
         return try {
@@ -1691,6 +2004,21 @@ object MediaExtractor {
                     hasVideo = false
                 )
             )
+            if (!thumbnailUrl.isNullOrBlank() && thumbnailUrl.startsWith("http", true)) {
+                formatsList.add(
+                    MediaFormatOption(
+                        formatId = "yt_thumb_jpg",
+                        mediaType = MediaType.IMAGE,
+                        label = "Video Thumbnail (HD JPG)",
+                        resolutionOrQuality = "HD Cover",
+                        containerFormat = "jpg",
+                        estimatedSizeBytes = 250_000L,
+                        streamUrl = thumbnailUrl,
+                        hasAudio = false,
+                        hasVideo = false
+                    )
+                )
+            }
 
             // 3. Also check On-Device InnerTube / Piped for instant preview stream
             if (videoId.isNotBlank()) {
@@ -1903,9 +2231,9 @@ object MediaExtractor {
                         MediaFormatOption(
                             formatId = "web_direct_audio",
                             mediaType = MediaType.AUDIO,
-                            label = "Original Audio Track (MP3)",
-                            resolutionOrQuality = "192 kbps",
-                            containerFormat = "mp3",
+                            label = "Original Audio Track (M4A)",
+                            resolutionOrQuality = "128 kbps M4A",
+                            containerFormat = "m4a",
                             estimatedSizeBytes = 4_000_000L,
                             streamUrl = directStreamFound,
                             hasVideo = false
@@ -1913,41 +2241,29 @@ object MediaExtractor {
                     )
                 }
 
-                // Universal Cloud Extractor options (1080p, 720p, 480p, 360p, 240p, 120p + Audio)
-                val webQualities = listOf(
-                    Triple("1080", "1080p Full HD MP4 (Video + Audio)", 32_000_000L),
-                    Triple("720", "720p HD MP4 (Video + Audio)", 22_000_000L),
-                    Triple("480", "480p Standard MP4", 12_000_000L),
-                    Triple("360", "360p Fast MP4 (سريع)", 8_000_000L),
-                    Triple("240", "240p Low MP4 (توفير البيانات)", 5_000_000L),
-                    Triple("144", "120p Ultra Saver MP4 (أقل استهلاك)", 3_000_000L)
-                )
-                for ((qCode, qLabel, est) in webQualities) {
-                    val resTag = if (qCode == "144") "120p" else "${qCode}p"
+                val ogImg = cleanEscapedUrl(ogImageMatch?.groupValues?.get(1))
+                    ?.takeIf { it.startsWith("http", true) }
+                if (formats.isEmpty() && !ogImg.isNullOrBlank()) {
                     formats.add(
                         MediaFormatOption(
-                            formatId = "web_cloud_$resTag",
-                            mediaType = MediaType.VIDEO,
-                            label = qLabel,
-                            resolutionOrQuality = resTag,
-                            containerFormat = "mp4",
-                            estimatedSizeBytes = est,
-                            streamUrl = directStreamFound ?: "https://loader.to/ajax/download.php?format=$qCode&url=$encodedPageUrl"
+                            formatId = "web_direct_image",
+                            mediaType = MediaType.IMAGE,
+                            label = "Original Photo (JPG)",
+                            resolutionOrQuality = "Original Photo",
+                            containerFormat = "jpg",
+                            estimatedSizeBytes = 1_500_000L,
+                            streamUrl = ogImg,
+                            hasAudio = false,
+                            hasVideo = false
                         )
                     )
                 }
-                formats.add(
-                    MediaFormatOption(
-                        formatId = "web_cloud_mp3",
-                        mediaType = MediaType.AUDIO,
-                        label = "High Quality Audio (MP3 320kbps)",
-                        resolutionOrQuality = "320 kbps",
-                        containerFormat = "mp3",
-                        estimatedSizeBytes = 4_500_000L,
-                        streamUrl = directStreamFound ?: "https://loader.to/ajax/download.php?format=mp3&url=$encodedPageUrl",
-                        hasVideo = false
+
+                if (formats.isEmpty()) {
+                    return Result.failure(
+                        IllegalStateException("لم يتم العثور على رابط وسائط مباشر في هذه الصفحة. يمكنك فتحها في المتصفح المدمج.")
                     )
-                )
+                }
 
                 Result.success(
                     MediaMetadata(
@@ -2028,7 +2344,7 @@ object MediaExtractor {
     }
 
     private fun decodeHtmlEntities(input: String): String {
-        return input
+        var result = input
             .replace("&amp;", "&")
             .replace("&quot;", "\"")
             .replace("&#039;", "'")
@@ -2038,6 +2354,13 @@ object MediaExtractor {
             .replace("&#xa0;", " ")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
+        result = Regex("""&#x([0-9a-fA-F]+);""").replace(result) { m ->
+            m.groupValues[1].toIntOrNull(16)?.toChar()?.toString() ?: m.value
+        }
+        result = Regex("""&#(\d+);""").replace(result) { m ->
+            m.groupValues[1].toIntOrNull()?.toChar()?.toString() ?: m.value
+        }
+        return result
     }
 
     private fun cleanEscapedUrl(raw: String?): String? {

@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
             }
 
             val layoutDirection = if (language == "ar") LayoutDirection.Rtl else LayoutDirection.Ltr
-            val locale = if (language == "ar") java.util.Locale("ar") else java.util.Locale("en")
+            val locale = java.util.Locale.forLanguageTag(if (language == "ar") "ar" else "en")
             val currentConfig = androidx.compose.ui.platform.LocalConfiguration.current
             val localizedConfig = androidx.compose.runtime.remember(language, currentConfig) {
                 android.content.res.Configuration(currentConfig).apply {
@@ -174,6 +174,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.checkClipboardForFacebookUrl(applicationContext)
     }
 
     override fun onNewIntent(intent: Intent) {

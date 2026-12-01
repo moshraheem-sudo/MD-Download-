@@ -29,7 +29,8 @@ data class MediaFormatOption(
     val estimatedSizeBytes: Long,
     val streamUrl: String,
     val hasAudio: Boolean = true,
-    val hasVideo: Boolean = true
+    val hasVideo: Boolean = true,
+    val audioStreamUrl: String? = null
 )
 
 data class MediaMetadata(
@@ -38,7 +39,8 @@ data class MediaMetadata(
     val author: String,
     val durationSeconds: Long,
     val thumbnailUrl: String?,
-    val formats: List<MediaFormatOption>
+    val formats: List<MediaFormatOption>,
+    val publisherId: String? = null
 )
 
 @Entity(tableName = "downloads")

@@ -25,6 +25,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,12 +50,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
@@ -64,11 +68,14 @@ import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.ZoomOutMap
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -78,6 +85,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -96,7 +104,11 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import coil.compose.AsyncImage
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -236,6 +248,17 @@ fun MDMediaPlayerDialog(
                             Text(text = stringResource(R.string.player_close), color = Color.White)
                         }
                     }
+                } else if (
+                    media.mediaType == MediaType.IMAGE ||
+                    media.containerFormat.lowercase() in listOf("jpg", "jpeg", "png", "webp")
+                ) {
+                    InAppImageViewer(
+                        media = media,
+                        playableUri = playableUri,
+                        playlist = playlist,
+                        onSelectMedia = onSelectMedia,
+                        onDismiss = onDismiss
+                    )
                 } else {
                     var isPlaying by remember { mutableStateOf(false) }
                     var isPrepared by remember { mutableStateOf(false) }
@@ -1505,5 +1528,254 @@ private fun AuraAudioCenterView(
                 )
             }
         }
+    }
+}
+
+/**
+ * Full-screen Zoomable In-App Image Viewer for downloaded photos (JPG/PNG/WEBP).
+ * Supports pinch-to-zoom, pan, double-tap zoom, 90-degree rotation, gallery prev/next navigation,
+ * share, and media details.
+ */
+@Composable
+private fun InAppImageViewer(
+    media: MediaDownload,
+    playableUri: Uri,
+    playlist: List<MediaDownload>,
+    onSelectMedia: (MediaDownload) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val imagePlaylist = remember(playlist) {
+        playlist.filter {
+            it.mediaType == MediaType.IMAGE ||
+                it.containerFormat.lowercase() in listOf("jpg", "jpeg", "png", "webp")
+        }
+    }
+    val currentIdx = remember(media.id, imagePlaylist) {
+        imagePlaylist.indexOfFirst { it.id == media.id }
+    }
+
+    var scale by remember(media.id) { mutableFloatStateOf(1f) }
+    var offsetX by remember(media.id) { mutableFloatStateOf(0f) }
+    var offsetY by remember(media.id) { mutableFloatStateOf(0f) }
+    var rotationDeg by remember(media.id) { mutableFloatStateOf(0f) }
+    var hudVisible by remember { mutableStateOf(true) }
+    var showInfoDialog by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .testTag("in_app_image_viewer")
+            .pointerInput(media.id) {
+                detectTapGestures(
+                    onDoubleTap = {
+                        if (scale > 1.2f) {
+                            scale = 1f
+                            offsetX = 0f
+                            offsetY = 0f
+                        } else {
+                            scale = 2.5f
+                        }
+                    },
+                    onTap = { hudVisible = !hudVisible }
+                )
+            }
+            .pointerInput(media.id) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    val newScale = (scale * zoom).coerceIn(1f, 5f)
+                    scale = newScale
+                    if (newScale > 1f) {
+                        offsetX += pan.x
+                        offsetY += pan.y
+                    } else {
+                        offsetX = 0f
+                        offsetY = 0f
+                    }
+                }
+            }
+    ) {
+        AsyncImage(
+            model = playableUri,
+            contentDescription = media.title,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer(
+                    scaleX = scale,
+                    scaleY = scale,
+                    translationX = offsetX,
+                    translationY = offsetY,
+                    rotationZ = rotationDeg
+                )
+        )
+
+        // Top HUD bar
+        AnimatedVisibility(
+            visible = hudVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent)
+                        )
+                    )
+                    .systemBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "إغلاق",
+                        tint = Color.White
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp)
+                ) {
+                    Text(
+                        text = media.title,
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val metaSub = buildString {
+                        if (imagePlaylist.size > 1 && currentIdx >= 0) {
+                            append("${currentIdx + 1}/${imagePlaylist.size} • ")
+                        }
+                        append("${media.containerFormat.uppercase()} • ${FormatUtils.formatBytes(media.totalBytes)}")
+                    }
+                    Text(
+                        text = metaSub,
+                        color = AuraBlueLight,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+
+                IconButton(onClick = { showInfoDialog = true }) {
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = "معلومات",
+                        tint = Color.White
+                    )
+                }
+            }
+        }
+
+        // Bottom Controls HUD
+        AnimatedVisibility(
+            visible = hudVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f))
+                        )
+                    )
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                if (imagePlaylist.size > 1) {
+                    IconButton(
+                        onClick = {
+                            val prevIdx = if (currentIdx > 0) currentIdx - 1 else imagePlaylist.lastIndex
+                            onSelectMedia(imagePlaylist[prevIdx])
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SkipPrevious,
+                            contentDescription = "الصورة السابقة",
+                            tint = Color.White
+                        )
+                    }
+                }
+
+                IconButton(onClick = { rotationDeg = (rotationDeg + 90f) % 360f }) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.RotateRight,
+                        contentDescription = "تدوير",
+                        tint = Color.White
+                    )
+                }
+
+                IconButton(
+                    onClick = {
+                        scale = 1f
+                        offsetX = 0f
+                        offsetY = 0f
+                        rotationDeg = 0f
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ZoomOutMap,
+                        contentDescription = "إعادة ضبط التكبير",
+                        tint = if (scale > 1.05f) AuraBlueLight else Color.White
+                    )
+                }
+
+                IconButton(onClick = { StorageUtils.shareMediaItem(context, media) }) {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = "مشاركة",
+                        tint = Color.White
+                    )
+                }
+
+                if (imagePlaylist.size > 1) {
+                    IconButton(
+                        onClick = {
+                            val nextIdx = if (currentIdx in 0 until imagePlaylist.lastIndex) currentIdx + 1 else 0
+                            onSelectMedia(imagePlaylist[nextIdx])
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SkipNext,
+                            contentDescription = "الصورة التالية",
+                            tint = Color.White
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showInfoDialog) {
+        AlertDialog(
+            onDismissRequest = { showInfoDialog = false },
+            title = { Text("تفاصيل الصورة", style = MaterialTheme.typography.titleMedium) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("العنوان: ${media.title}", style = MaterialTheme.typography.bodySmall)
+                    Text("الصيغة: ${media.containerFormat.uppercase()} (${media.quality})", style = MaterialTheme.typography.bodySmall)
+                    Text("الحجم: ${FormatUtils.formatBytes(media.totalBytes)}", style = MaterialTheme.typography.bodySmall)
+                    if (!media.localFilePath.isNullOrBlank()) {
+                        Text("المسار: ${media.localFilePath}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showInfoDialog = false }) {
+                    Text("حسناً")
+                }
+            }
+        )
     }
 }

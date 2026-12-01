@@ -334,90 +334,83 @@ fun BrowserScreen(
                 tonalElevation = 2.dp
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
+                    // Clean, uncluttered Address Bar Row (no overlapping icons)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        IconButton(
-                            onClick = {
-                                if (backStack.isNotEmpty()) {
-                                    val prev = backStack.removeAt(backStack.lastIndex)
-                                    forwardStack.add(activeTargetUrl)
-                                    navigateToPage(prev, recordHistory = false)
-                                }
-                            },
-                            enabled = backStack.isNotEmpty(),
-                            modifier = Modifier
-                                .size(34.dp)
-                                .testTag("browser_back_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-
-                        IconButton(
-                            onClick = {
-                                if (forwardStack.isNotEmpty()) {
-                                    val next = forwardStack.removeAt(forwardStack.lastIndex)
-                                    backStack.add(activeTargetUrl)
-                                    navigateToPage(next, recordHistory = false)
-                                } else {
-                                    focusManager.clearFocus()
-                                    navigateToPage(urlInputText)
-                                }
-                            },
-                            modifier = Modifier
-                                .size(34.dp)
-                                .testTag("browser_forward_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = "Forward",
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-
-                        OutlinedTextField(
-                            value = urlInputText,
-                            onValueChange = { urlInputText = it },
+                        Surface(
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(horizontal = 4.dp)
-                                .testTag("browser_url_input"),
-                            placeholder = {
-                                Text(
-                                    text = stringResource(R.string.url_input_hint),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1
-                                )
-                            },
-                            leadingIcon = {
+                                .height(38.dp),
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Icon(
                                     imageVector = if (urlInputText.startsWith("https")) Icons.Default.Lock else Icons.Default.Search,
                                     contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(15.dp),
                                     tint = if (urlInputText.startsWith("https")) Color(0xFF10B981) else MaterialTheme.colorScheme.primary
                                 )
-                            },
-                            trailingIcon = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (urlInputText.isNotBlank()) {
-                                        IconButton(
-                                            onClick = { urlInputText = "" },
-                                            modifier = Modifier.size(26.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Close,
-                                                contentDescription = "Clear",
-                                                modifier = Modifier.size(15.dp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                androidx.compose.foundation.text.BasicTextField(
+                                    value = urlInputText,
+                                    onValueChange = { urlInputText = it },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                                    keyboardActions = KeyboardActions(
+                                        onGo = {
+                                            focusManager.clearFocus()
+                                            navigateToPage(urlInputText)
+                                        }
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("browser_url_input"),
+                                    decorationBox = { innerTextField ->
+                                        if (urlInputText.isEmpty()) {
+                                            Text(
+                                                text = stringResource(R.string.url_input_hint),
+                                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
+                                        innerTextField()
                                     }
+                                )
+                                if (urlInputText.isNotBlank()) {
+                                    IconButton(
+                                        onClick = { urlInputText = "" },
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Clear",
+                                            modifier = Modifier.size(14.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                } else {
                                     IconButton(
                                         onClick = {
                                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -427,32 +420,18 @@ fun BrowserScreen(
                                                 navigateToPage(text)
                                             }
                                         },
-                                        modifier = Modifier.size(28.dp)
+                                        modifier = Modifier.size(26.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.ContentPaste,
                                             contentDescription = "Paste",
-                                            modifier = Modifier.size(16.dp),
+                                            modifier = Modifier.size(15.dp),
                                             tint = Color(0xFFFFB300)
                                         )
                                     }
                                 }
-                            },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodySmall,
-                            shape = RoundedCornerShape(24.dp),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                            keyboardActions = KeyboardActions(
-                                onGo = {
-                                    focusManager.clearFocus()
-                                    navigateToPage(urlInputText)
-                                }
-                            ),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-                            )
-                        )
+                            }
+                        }
 
                         IconButton(
                             onClick = {
@@ -460,29 +439,13 @@ fun BrowserScreen(
                                 navigateToPage(urlInputText, recordHistory = false)
                             },
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(32.dp)
                                 .testTag("browser_reload_btn")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
                                 contentDescription = "Reload",
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-
-                        IconButton(
-                            onClick = {
-                                showLoginSessionSheet = true
-                            },
-                            modifier = Modifier
-                                .size(34.dp)
-                                .testTag("browser_login_session_btn")
-                        ) {
-                            Icon(
-                                imageVector = if (isCurrentSiteLoggedIn) Icons.Default.VerifiedUser else Icons.Default.AccountCircle,
-                                contentDescription = stringResource(R.string.browser_login_sessions_btn),
-                                tint = if (isCurrentSiteLoggedIn) Color(0xFF10B981) else Color(0xFFFFB300),
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
 
@@ -492,13 +455,13 @@ fun BrowserScreen(
                                 navigateToPage("https://m.youtube.com")
                             },
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(32.dp)
                                 .testTag("browser_home_btn")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Home,
                                 contentDescription = "Home",
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -507,14 +470,14 @@ fun BrowserScreen(
                         LinearProgressIndicator(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(3.dp),
+                                .height(2.5.dp),
                             color = Color(0xFFFFB300)
                         )
                     }
                 }
             }
 
-            // 2. Quick Platform Bookmarks Bar + Instant Download Button + Saved Login Sessions Chip
+            // 2. Navigation Controls + Quick Platform Bookmarks Bar
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
@@ -523,10 +486,65 @@ fun BrowserScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    IconButton(
+                        onClick = {
+                            if (backStack.isNotEmpty()) {
+                                val prev = backStack.removeAt(backStack.lastIndex)
+                                forwardStack.add(activeTargetUrl)
+                                navigateToPage(prev, recordHistory = false)
+                            }
+                        },
+                        enabled = backStack.isNotEmpty(),
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("browser_back_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            if (forwardStack.isNotEmpty()) {
+                                val next = forwardStack.removeAt(forwardStack.lastIndex)
+                                backStack.add(activeTargetUrl)
+                                navigateToPage(next, recordHistory = false)
+                            } else {
+                                focusManager.clearFocus()
+                                navigateToPage(urlInputText)
+                            }
+                        },
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("browser_forward_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = "Forward",
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { showLoginSessionSheet = true },
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("browser_login_session_btn")
+                    ) {
+                        Icon(
+                            imageVector = if (isCurrentSiteLoggedIn) Icons.Default.VerifiedUser else Icons.Default.AccountCircle,
+                            contentDescription = stringResource(R.string.browser_login_sessions_btn),
+                            tint = if (isCurrentSiteLoggedIn) Color(0xFF10B981) else Color(0xFFFFB300),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = Color(0xFFFFB300),

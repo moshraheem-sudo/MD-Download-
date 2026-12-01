@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">MD Download</string>
+    <string name="app_name">IRQ Download</string>
     <string name="app_tagline">الجيل المتقدم لإدارة وتنزيل الوسائط المتدفقة</string>
     <string name="developer_credit">تصميم وتطوير: المهندس محمد شهيد العاجيبي</string>
     <string name="developer_name">م. محمد شهيد العاجيبي</string>
@@ -38,8 +38,8 @@
 
     <!-- Home Screen -->
     <string name="home_hero_title">محمل الوسائط فائق السرعة</string>
-    <string name="home_hero_subtitle">تنزيل الفيديوهات والصوتيات بأعلى دقة وسرعة حصرياً من يوتيوب، تيك توك، وانستغرام بجودات وصيغ متعددة.</string>
-    <string name="url_input_hint">الصق الرابط (يوتيوب، تيك توك، انستغرام، أو ملف مباشر)...</string>
+    <string name="home_hero_subtitle">تنزيل الفيديوهات والصوتيات بأعلى دقة وسرعة من يوتيوب، تيك توك، انستغرام، وفيسبوك بجودات وصيغ متعددة.</string>
+    <string name="url_input_hint">الصق الرابط (يوتيوب، تيك توك، انستغرام، فيسبوك، أو ملف مباشر)...</string>
     <string name="btn_paste">لصق</string>
     <string name="btn_analyze">تحليل الرابط</string>
     <string name="stat_active">نشط</string>
@@ -86,9 +86,10 @@
     <!-- Library Screen -->
     <string name="library_title">مكتبة الوسائط</string>
     <string name="search_library_hint">بحث في الملفات المنزلة...</string>
-    <string name="filter_all">جميع العناصر</string>
-    <string name="filter_video">الفيديوهات</string>
-    <string name="filter_audio">الملفات الصوتية</string>
+    <string name="filter_all">الكل</string>
+    <string name="filter_video">فيديوهات</string>
+    <string name="filter_image">صور</string>
+    <string name="filter_audio">صوتيات</string>
     <string name="empty_library">لم يتم العثور على ملفات منزلة في المكتبة.</string>
     <string name="action_open">تشغيل / فتح</string>
     <string name="action_share">مشاركة</string>
@@ -119,7 +120,16 @@
     <string name="storage_default_path">الذاكرة الداخلية > التنزيلات (Downloads)</string>
     <string name="btn_clear_history">مسح سجل التنزيلات</string>
     <string name="dialog_clear_confirm">هل أنت متأكد من رغبتك في مسح سجل التنزيلات بالكامل؟</string>
-    <string name="section_about">عن MediaFlow Pro</string>
+    <string name="setting_facebook_engine">محرك استخراج فيسبوك المتقدم</string>
+    <string name="setting_facebook_engine_desc">استخراج متعدد الاستراتيجيات لروابط Reels وWatch والمشاركة وجودات HD/4K</string>
+    <string name="setting_okru_engine">محرك استخراج OK.ru المتقدم</string>
+    <string name="setting_okru_engine_desc">استخراج متعدد الاستراتيجيات لروابط OK.ru بجودات حتى 4K وHLS وDASH</string>
+    <string name="setting_dailymotion_engine">محرك استخراج وتحميل Dailymotion</string>
+    <string name="setting_dailymotion_engine_desc">استخراج جودات Dailymotion مع إعادة المحاولة التكيفية وتنزيل مقاطع HLS</string>
+    <string name="clipboard_fb_detected">تم اكتشاف رابط فيسبوك من الحافظة</string>
+    <string name="clipboard_okru_detected">تم اكتشاف رابط OK.ru من الحافظة</string>
+    <string name="btn_analyze_now">تحليل الآن</string>
+    <string name="section_about">عن IRQ Download</string>
     <string name="app_version">الإصدار 2.4 (بناء 2026)</string>
     <string name="dialog_confirm">تأكيد</string>
     <string name="dialog_cancel">إلغاء</string>
@@ -150,6 +160,9 @@
     <string name="notification_download_failed_title">تعذر إكمال التنزيل</string>
     <string name="notification_action_open">فتح</string>
     <string name="notification_action_share">مشاركة</string>
+    <string name="notification_action_pause">إيقاف مؤقت</string>
+    <string name="notification_action_resume">استئناف</string>
+    <string name="notification_action_cancel">إلغاء</string>
     <string name="share">مشاركة</string>
 
     <!-- Built-in Media Player -->

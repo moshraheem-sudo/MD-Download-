@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,9 +28,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
@@ -76,7 +81,12 @@ import com.example.ui.viewmodel.AppNavScreen
 import com.example.ui.viewmodel.MediaFlowViewModel
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.RadioButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import com.example.data.model.MediaFormatOption
@@ -84,6 +94,7 @@ import com.example.data.model.MediaMetadata
 import com.example.util.FormatUtils
 import com.example.util.StorageUtils
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     viewModel: MediaFlowViewModel,
@@ -95,9 +106,12 @@ fun HomeScreen(
     val analysisError by viewModel.analysisError.collectAsState()
 
     val analysisMeta by viewModel.analysisMetadata.collectAsState()
+    val playlistMeta by viewModel.playlistMetadata.collectAsState()
     val selectedFormat by viewModel.selectedFormat.collectAsState()
     val selectedMediaType by viewModel.selectedMediaType.collectAsState()
     val customFileName by viewModel.customFileName.collectAsState()
+    val detectedClipboardFbUrl by viewModel.detectedClipboardFacebookUrl.collectAsState()
+    val detectedClipboardOkRuUrl by viewModel.detectedClipboardOkRuUrl.collectAsState()
 
     LazyColumn(
         modifier = modifier
@@ -173,44 +187,269 @@ fun HomeScreen(
             }
         }
 
-        // Supported Platforms Indicator Row
+        // Supported Platforms Collapsible Card (all supported sites, collapsed by default to keep UI clean)
         item {
-            LazyRow(
+            var platformsExpanded by remember { mutableStateOf(false) }
+            val allPlatforms = remember {
+                listOf(
+                    Triple("YouTube", "https://m.youtube.com", Color(0xFFFF2222)),
+                    Triple("Facebook", "https://m.facebook.com", Color(0xFF1877F2)),
+                    Triple("Instagram", "https://www.instagram.com", Color(0xFFE1306C)),
+                    Triple("TikTok", "https://www.tiktok.com", Color(0xFF00F2FE)),
+                    Triple("X (Twitter)", "https://x.com", Color(0xFF1DA1F2)),
+                    Triple("Dailymotion", "https://www.dailymotion.com", Color(0xFF00AAFF)),
+                    Triple("OK.ru", "https://ok.ru", Color(0xFFEE8208)),
+                    Triple("Pinterest", "https://www.pinterest.com", Color(0xFFE60023)),
+                    Triple("Reddit", "https://www.reddit.com", Color(0xFFFF4500)),
+                    Triple("Vimeo", "https://vimeo.com", Color(0xFF1AB7EA)),
+                    Triple("VK", "https://vk.com", Color(0xFF0077FF)),
+                    Triple("SoundCloud", "https://soundcloud.com", Color(0xFFFF5500)),
+                    Triple("Rumble", "https://rumble.com", Color(0xFF85C742)),
+                    Triple("Bilibili", "https://www.bilibili.com", Color(0xFF00A1D6)),
+                    Triple("Tumblr", "https://www.tumblr.com", Color(0xFF35465C)),
+                    Triple("Snapchat", "https://www.snapchat.com", Color(0xFFFFFC00)),
+                    Triple("Archive.org", "https://archive.org", Color(0xFF9CA3AF)),
+                    Triple("Wikimedia", "https://commons.wikimedia.org", Color(0xFF339966)),
+                    Triple("Torrent / Magnet", "", Color(0xFF10B981)),
+                    Triple("روابط مباشرة", "", Color(0xFF8B5CF6))
+                )
+            }
+
+            Card(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("supported_platforms_row"),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val platforms = listOf(
-                    Triple("YouTube", "https://m.youtube.com", Color(0xFFFF2222)),
-                    Triple("TikTok", "https://www.tiktok.com", Color(0xFF00F2FE)),
-                    Triple("Instagram", "https://www.instagram.com", Color(0xFFE1306C))
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
                 )
-
-                items(platforms) { (name, targetUrl, brandColor) ->
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        border = BorderStroke(1.dp, brandColor.copy(alpha = 0.4f)),
-                        modifier = Modifier.clickable {
-                            viewModel.openInBrowser(targetUrl)
-                        }
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { platformsExpanded = !platformsExpanded }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(brandColor)
+                            Icon(
+                                imageVector = Icons.Default.Language,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = name,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                text = "المواقع المدعومة (${allPlatforms.size})",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                ),
                                 color = MaterialTheme.colorScheme.onSurface
+                            )
+                            // Mini color dots preview when collapsed
+                            if (!platformsExpanded) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    allPlatforms.take(6).forEach { (_, _, color) ->
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(color)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Icon(
+                            imageVector = if (platformsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = if (platformsExpanded) "طي" else "توسيع",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    AnimatedVisibility(visible = platformsExpanded) {
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            allPlatforms.forEach { (name, targetUrl, brandColor) ->
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                    border = BorderStroke(1.dp, brandColor.copy(alpha = 0.45f)),
+                                    modifier = if (targetUrl.isNotBlank()) {
+                                        Modifier.clickable { viewModel.openInBrowser(targetUrl) }
+                                    } else {
+                                        Modifier
+                                    }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(brandColor)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = name,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 11.sp
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Auto-detected Facebook URL from clipboard banner
+        if (!detectedClipboardFbUrl.isNullOrBlank()) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("clipboard_fb_banner"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = Color(0xFF1877F2).copy(alpha = 0.14f)
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFF1877F2).copy(alpha = 0.4f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.clipboard_fb_detected),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = detectedClipboardFbUrl.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                val target = detectedClipboardFbUrl.orEmpty()
+                                viewModel.dismissDetectedClipboardFacebookUrl()
+                                if (target.isNotBlank()) {
+                                    viewModel.setUrlInput(target)
+                                    viewModel.analyzeUrl(target)
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.btn_analyze_now),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        IconButton(
+                            onClick = { viewModel.dismissDetectedClipboardFacebookUrl() },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Dismiss",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Auto-detected OK.ru URL from clipboard banner
+        if (!detectedClipboardOkRuUrl.isNullOrBlank()) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("clipboard_okru_banner"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = Color(0xFFEE8208).copy(alpha = 0.14f)
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFFEE8208).copy(alpha = 0.4f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.clipboard_okru_detected),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = detectedClipboardOkRuUrl.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                val target = detectedClipboardOkRuUrl.orEmpty()
+                                viewModel.dismissDetectedClipboardOkRuUrl()
+                                if (target.isNotBlank()) {
+                                    viewModel.setUrlInput(target)
+                                    viewModel.analyzeUrl(target)
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.btn_analyze_now),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        IconButton(
+                            onClick = { viewModel.dismissDetectedClipboardOkRuUrl() },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Dismiss",
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
@@ -283,7 +522,10 @@ fun HomeScreen(
                                 if (text.isNotBlank()) {
                                     viewModel.setUrlInput(text)
                                     Toast.makeText(context, context.getString(R.string.toast_pasted_from_clipboard), Toast.LENGTH_SHORT).show()
-                                    if (text.contains("http://", ignoreCase = true) || text.contains("https://", ignoreCase = true)) {
+                                    if (text.contains("http://", ignoreCase = true) ||
+                                        text.contains("https://", ignoreCase = true) ||
+                                        text.contains("magnet:?", ignoreCase = true)
+                                    ) {
                                         viewModel.analyzeUrl(text)
                                     }
                                 } else {
@@ -417,6 +659,35 @@ fun HomeScreen(
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        val report = com.example.util.ErrorDiagnosticsHelper.formatExtractionBugReport(
+                                            url = urlInput,
+                                            errorMessage = analysisError.orEmpty()
+                                        )
+                                        com.example.util.ErrorDiagnosticsHelper.copyReportToClipboard(
+                                            context,
+                                            "IRQ Download Extraction Bug Report",
+                                            report
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(38.dp),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ContentCopy,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "نسخ تفاصيل الخلل",
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
                                 Button(
                                     onClick = {
                                         val target = if (urlInput.isNotBlank()) urlInput else "https://m.youtube.com"
@@ -449,25 +720,174 @@ fun HomeScreen(
             }
         }
 
-        // Inline Media Analysis Result Card
+        // Playlist / Batch Selection Card
+        if (playlistMeta != null) {
+            item {
+                val pl = playlistMeta!!
+                val selectedCount = pl.items.count { it.selected }
+                val allSelected = selectedCount == pl.items.size
+                var batchQuality by remember { mutableStateOf("720p") }
+
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("playlist_batch_card"),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = pl.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${pl.author} • ${pl.items.size} فيديو",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { viewModel.selectAllPlaylistItems(!allSelected) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = if (allSelected) "إلغاء الكل" else "تحديد الكل",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                            IconButton(
+                                onClick = { viewModel.clearAnalysis() },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Close", modifier = Modifier.size(16.dp))
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(listOf("1080p", "720p", "480p", "360p", "MP3")) { q ->
+                                FilterChip(
+                                    selected = batchQuality == q,
+                                    onClick = { batchQuality = q },
+                                    label = { Text(q, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            pl.items.take(25).forEach { plItem ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { viewModel.togglePlaylistItem(plItem.id) }
+                                        .padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = plItem.selected,
+                                        onCheckedChange = { viewModel.togglePlaylistItem(plItem.id) }
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = plItem.title,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (plItem.durationText.isNotBlank()) {
+                                            Text(
+                                                text = plItem.durationText,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Button(
+                            onClick = {
+                                viewModel.downloadSelectedPlaylistItems(
+                                    preferredQuality = batchQuality,
+                                    isAudio = batchQuality == "MP3"
+                                )
+                            },
+                            enabled = selectedCount > 0,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "تنزيل المحدد ($selectedCount)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Inline Media Analysis Result Card (Unified with UniversalMediaOptionsContent)
         if (analysisMeta != null) {
             item {
-                HomeAnalysisResultCard(
-                    meta = analysisMeta!!,
-                    selectedFormat = selectedFormat,
-                    selectedMediaType = selectedMediaType,
-                    customFileName = customFileName,
-                    onSelectFormat = { viewModel.selectFormat(it) },
-                    onSelectMediaType = { viewModel.setMediaType(it) },
-                    onFileNameChange = { viewModel.setCustomFileName(it) },
-                    onStartDownload = {
-                        viewModel.queueDownload(selectedFormat, customFileName)
-                        Toast.makeText(context, context.getString(R.string.toast_download_started), Toast.LENGTH_SHORT).show()
-                    },
-                    onDismiss = {
-                        viewModel.clearAnalysis()
-                    }
-                )
+                val meta = analysisMeta!!
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_analysis_result_card"),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                ) {
+                    com.example.ui.components.UniversalMediaOptionsContent(
+                        metadata = meta,
+                        onDownloadSingle = { fmt ->
+                            viewModel.queueDownload(fmt, customFileName.ifBlank { meta.title })
+                            Toast.makeText(context, context.getString(R.string.toast_download_started), Toast.LENGTH_SHORT).show()
+                        },
+                        onDownloadBatchImages = { imgs ->
+                            for (imgFmt in imgs) {
+                                viewModel.queueDirectDownload(
+                                    title = "${meta.title.ifBlank { "Photo" }}_${imgFmt.formatId}",
+                                    sourceUrl = meta.url,
+                                    streamUrl = imgFmt.streamUrl,
+                                    mediaType = MediaType.IMAGE,
+                                    quality = imgFmt.resolutionOrQuality,
+                                    containerFormat = imgFmt.containerFormat,
+                                    thumbnailUrl = meta.thumbnailUrl,
+                                    estimatedSizeBytes = imgFmt.estimatedSizeBytes
+                                )
+                            }
+                            viewModel.clearAnalysis()
+                            Toast.makeText(context, context.getString(R.string.toast_download_started), Toast.LENGTH_SHORT).show()
+                        },
+                        onDismiss = {
+                            viewModel.clearAnalysis()
+                        }
+                    )
+                }
             }
         }
     }
