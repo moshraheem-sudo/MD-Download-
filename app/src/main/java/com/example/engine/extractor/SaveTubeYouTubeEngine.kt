@@ -57,6 +57,10 @@ object SaveTubeYouTubeEngine {
         "cdn403.savetube.vip"
     )
 
+    @Volatile
+    var lastInnerTubeReason: String? = null
+        private set
+
     fun fetchActiveCdn(): String {
         return try {
             val req = Request.Builder()
@@ -279,7 +283,8 @@ object SaveTubeYouTubeEngine {
 
         // 4. Secondary fallback: On-device InnerTube (ANDROID_VR / IOS) for residential phone IPs
         if (videoId.isNotBlank()) {
-            val innerTubeUrl = fetchInnerTubeDirectUrl(videoId, isAudio)
+            val desiredH = targetQuality.toIntOrNull() ?: 720
+            val innerTubeUrl = fetchInnerTubeDirectUrl(videoId, isAudio, desiredH)
             if (!innerTubeUrl.isNullOrBlank()) {
                 return innerTubeUrl
             }
@@ -288,7 +293,8 @@ object SaveTubeYouTubeEngine {
         return null
     }
 
-    fun fetchInnerTubeDirectUrl(videoId: String, preferAudio: Boolean): String? {
+    fun fetchInnerTubeDirectUrl(videoId: String, preferAudio: Boolean, desiredHeight: Int = 720): String? {
+        lastInnerTubeReason = null
         val clients = listOf(
             Triple(
                 "ANDROID_VR",
@@ -360,27 +366,56 @@ object SaveTubeYouTubeEngine {
                     if (!resp.isSuccessful) return@use
                     val respStr = resp.body?.string() ?: return@use
                     val root = JSONObject(respStr)
+                    val playability = root.optJSONObject("playabilityStatus")
+                    val pStatus = playability?.optString("status").orEmpty()
+                    val pReason = playability?.optString("reason").orEmpty()
+                    if (pStatus != "OK" && pReason.isNotBlank()) {
+                        lastInnerTubeReason = pReason
+                    }
                     val streamingData = root.optJSONObject("streamingData") ?: return@use
 
-                    if (preferAudio) {
-                        val adaptive = streamingData.optJSONArray("adaptiveFormats")
-                        if (adaptive != null) {
-                            for (i in 0 until adaptive.length()) {
-                                val fmt = adaptive.optJSONObject(i) ?: continue
-                                val mime = fmt.optString("mimeType").lowercase()
-                                val u = fmt.optString("url")
-                                if (u.startsWith("http") && mime.startsWith("audio/mp4")) {
-                                    return u
-                                }
+                    val adaptive = streamingData.optJSONArray("adaptiveFormats")
+                    if (preferAudio && adaptive != null) {
+                        for (i in 0 until adaptive.length()) {
+                            val fmt = adaptive.optJSONObject(i) ?: continue
+                            val mime = fmt.optString("mimeType").lowercase()
+                            val u = fmt.optString("url")
+                            if (u.startsWith("http") && mime.startsWith("audio/mp4")) {
+                                return u
                             }
-                            for (i in 0 until adaptive.length()) {
-                                val fmt = adaptive.optJSONObject(i) ?: continue
-                                val mime = fmt.optString("mimeType").lowercase()
-                                val u = fmt.optString("url")
-                                if (u.startsWith("http") && mime.startsWith("audio/")) {
-                                    return u
-                                }
+                        }
+                        for (i in 0 until adaptive.length()) {
+                            val fmt = adaptive.optJSONObject(i) ?: continue
+                            val mime = fmt.optString("mimeType").lowercase()
+                            val u = fmt.optString("url")
+                            if (u.startsWith("http") && mime.startsWith("audio/")) {
+                                return u
                             }
+                        }
+                    }
+
+                    // For HD video (>=720p), try adaptive video/mp4 + audio/mp4 DASH muxing first
+                    if (!preferAudio && desiredHeight >= 720 && adaptive != null) {
+                        var bestDashVidUrl: String? = null
+                        var bestDashVidH = -1
+                        var bestDashAudUrl: String? = null
+                        for (i in 0 until adaptive.length()) {
+                            val fmt = adaptive.optJSONObject(i) ?: continue
+                            val mime = fmt.optString("mimeType").lowercase()
+                            val u = fmt.optString("url")
+                            if (!u.startsWith("http")) continue
+                            if (mime.startsWith("video/mp4")) {
+                                val h = fmt.optInt("height", 0)
+                                if (h in 1..desiredHeight && h > bestDashVidH) {
+                                    bestDashVidH = h
+                                    bestDashVidUrl = u
+                                }
+                            } else if (mime.startsWith("audio/mp4") && bestDashAudUrl == null) {
+                                bestDashAudUrl = u
+                            }
+                        }
+                        if (!bestDashVidUrl.isNullOrBlank() && !bestDashAudUrl.isNullOrBlank() && bestDashVidH >= 720) {
+                            return "$bestDashVidUrl${com.example.engine.downloader.MediaMuxerHelper.MUX_SEPARATOR}$bestDashAudUrl"
                         }
                     }
 

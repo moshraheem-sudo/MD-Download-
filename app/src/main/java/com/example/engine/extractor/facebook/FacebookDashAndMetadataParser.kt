@@ -378,7 +378,9 @@ object FacebookDashAndMetadataParser {
             lower.contains("name=\"login\"") ||
             lower.contains("\"is_private\":true") ||
             lower.contains("\"requires_login\":true") ||
-            lower.contains("you must log in to continue")
+            lower.contains("you must log in to continue") ||
+            lower.contains("يرجى زيارة فيسبوك لاستكشاف مقاطع ريلز") ||
+            lower.contains("<title id=\"pagetitle\">error facebook</title>")
         ) {
             return FacebookErrorType.LOGIN_REQUIRED_OR_PRIVATE
         }

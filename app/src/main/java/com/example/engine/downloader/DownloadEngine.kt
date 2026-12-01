@@ -644,7 +644,13 @@ class DownloadEngine(
             return resolved
         }
 
-        throw IllegalStateException("تعذر استخراج رابط التحميل المباشر من يوتيوب، يرجى المحاولة مرة أخرى")
+        val reasonHint = SaveTubeYouTubeEngine.lastInnerTubeReason
+        val msg = if (!reasonHint.isNullOrBlank()) {
+            "YouTube: $reasonHint"
+        } else {
+            "تعذر استخراج رابط التحميل المباشر من يوتيوب، يرجى المحاولة مرة أخرى"
+        }
+        throw IllegalStateException(msg)
     }
 
     private suspend fun resolveCloudStreamJob(
