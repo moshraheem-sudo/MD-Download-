@@ -1,0 +1,8 @@
+{
+  "name": "MD Download",
+  "description": "Universal high-speed video and audio downloader dedicated to YouTube, TikTok, and Instagram with multiple quality choices.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
