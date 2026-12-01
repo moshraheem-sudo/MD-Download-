@@ -467,13 +467,19 @@ object InstagramUnifiedMediaEngine {
             }
         }
 
-        val thumb = FacebookDashAndMetadataParser.cleanEscapedUrl(
-            Regex(""""display_url"\s*:\s*"(https?:?[^"\s]+)"""").find(normalized)?.groupValues?.getOrNull(1)
-                ?: Regex("""<meta\s+(?:property|name)=["']og:image["']\s+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+        val allDisplayUrls = Regex(""""display_url"\s*:\s*"(https?:?[^"\s]+)"""").findAll(normalized)
+            .mapNotNull { FacebookDashAndMetadataParser.cleanEscapedUrl(it.groupValues.getOrNull(1)) }
+            .filter { isValidMediaCdnUrl(it) }
+            .distinct()
+            .toList()
+
+        val thumb = allDisplayUrls.firstOrNull()
+            ?: FacebookDashAndMetadataParser.cleanEscapedUrl(
+                Regex("""<meta\s+(?:property|name)=["']og:image["']\s+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
                     .find(normalized)?.groupValues?.getOrNull(1)
-                ?: Regex("""<meta\s+content=["']([^"']+)["']\s+(?:property|name)=["']og:image["']""", RegexOption.IGNORE_CASE)
-                    .find(normalized)?.groupValues?.getOrNull(1)
-        )
+                    ?: Regex("""<meta\s+content=["']([^"']+)["']\s+(?:property|name)=["']og:image["']""", RegexOption.IGNORE_CASE)
+                        .find(normalized)?.groupValues?.getOrNull(1)
+            )
         if (!thumb.isNullOrBlank() && thumb.startsWith("http", true)) {
             onThumb(thumb)
         }
@@ -517,7 +523,23 @@ object InstagramUnifiedMediaEngine {
             )
         }
 
-        if (!thumb.isNullOrBlank() && isValidMediaCdnUrl(thumb)) {
+        if (allDisplayUrls.size > 1) {
+            allDisplayUrls.forEachIndexed { idx, imgUrl ->
+                formatsOut.add(
+                    MediaFormatOption(
+                        formatId = "ig_embed_photo_$idx",
+                        mediaType = MediaType.IMAGE,
+                        label = "Photo ${idx + 1} (HD JPG)",
+                        resolutionOrQuality = "Original Photo",
+                        containerFormat = "jpg",
+                        estimatedSizeBytes = 1_500_000L,
+                        streamUrl = imgUrl,
+                        hasAudio = false,
+                        hasVideo = false
+                    )
+                )
+            }
+        } else if (!thumb.isNullOrBlank() && isValidMediaCdnUrl(thumb)) {
             formatsOut.add(
                 MediaFormatOption(
                     formatId = if (formatsOut.isEmpty()) "ig_embed_photo" else "ig_embed_cover",

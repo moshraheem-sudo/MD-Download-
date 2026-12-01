@@ -377,9 +377,20 @@ fun UniversalMediaOptionsContent(
 
         Spacer(modifier = Modifier.height(10.dp))
 
+        val checkedImages = imageFormats.filter { multiImageSelection[it.formatId] == true }
+        val shouldBatchImages = hasMultipleOriginalPhotos &&
+            checkedImages.size > 1 &&
+            (activeTab == 3 || selectedFormat?.mediaType == MediaType.IMAGE)
+
         Button(
-            onClick = { selectedFormat?.let(onDownloadSingle) },
-            enabled = selectedFormat != null,
+            onClick = {
+                if (shouldBatchImages) {
+                    onDownloadBatchImages(checkedImages)
+                } else {
+                    selectedFormat?.let(onDownloadSingle)
+                }
+            },
+            enabled = shouldBatchImages || selectedFormat != null,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(44.dp),
@@ -389,7 +400,11 @@ fun UniversalMediaOptionsContent(
             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = stringResource(R.string.btn_start_download),
+                text = if (shouldBatchImages) {
+                    "بدء تنزيل الكل (${checkedImages.size})"
+                } else {
+                    stringResource(R.string.btn_start_download)
+                },
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
                 fontWeight = FontWeight.Bold
             )
