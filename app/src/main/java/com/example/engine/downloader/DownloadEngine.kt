@@ -43,8 +43,13 @@ class DownloadEngine(
     private val context: Context,
     private val downloadDao: DownloadDao
 ) {
+    companion object {
+        // Shared across all DownloadEngine instances (MainActivity/ViewModel, QuickShareActivity, NotificationReceiver)
+        private val activeJobs = ConcurrentHashMap<Long, Job>()
+        private val pausedIds = ConcurrentHashMap.newKeySet<Long>()
+    }
+
     private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val activeJobs = ConcurrentHashMap<Long, Job>()
     private val notificationHelper = DownloadNotificationHelper(context)
 
     private val httpClient = OkHttpClient.Builder()
@@ -70,6 +75,7 @@ class DownloadEngine(
 
     fun startDownload(downloadId: Long) {
         if (activeJobs.containsKey(downloadId)) return
+        pausedIds.remove(downloadId)
 
         val job = engineScope.launch {
             executeDownload(downloadId)
@@ -79,9 +85,12 @@ class DownloadEngine(
     }
 
     fun pauseDownload(downloadId: Long) {
+        pausedIds.add(downloadId)
         val job = activeJobs.remove(downloadId)
         job?.cancel()
-        notificationHelper.cancelNotification(downloadId)
+        if (activeJobs.isEmpty()) {
+            DownloadForegroundService.stop(context)
+        }
         engineScope.launch {
             val item = downloadDao.getDownloadByIdSync(downloadId) ?: return@launch
             if (item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.QUEUED) {
@@ -93,6 +102,7 @@ class DownloadEngine(
                     )
                 )
             }
+            notificationHelper.showPausedNotification(downloadId, item.title, item.progressPercent)
         }
     }
 
@@ -101,8 +111,12 @@ class DownloadEngine(
     }
 
     fun cancelDownload(downloadId: Long) {
+        pausedIds.remove(downloadId)
         val job = activeJobs.remove(downloadId)
         job?.cancel()
+        if (activeJobs.isEmpty()) {
+            DownloadForegroundService.stop(context)
+        }
         notificationHelper.cancelNotification(downloadId)
         engineScope.launch {
             val item = downloadDao.getDownloadByIdSync(downloadId) ?: return@launch
@@ -111,6 +125,10 @@ class DownloadEngine(
                 if (f.exists()) f.delete()
                 val partFile = File("$path.part")
                 if (partFile.exists()) partFile.delete()
+                val hlsPart = File("$path.hls.part")
+                if (hlsPart.exists()) hlsPart.delete()
+                val hlsIdx = File("$path.hls.idx")
+                if (hlsIdx.exists()) hlsIdx.delete()
             }
             downloadDao.update(
                 item.copy(
@@ -181,6 +199,13 @@ class DownloadEngine(
                 downloadedBytes = downloadedBytes,
                 errorMessage = null
             )
+        )
+        notificationHelper.showProgressNotification(
+            downloadId = downloadId,
+            title = currentItem.title,
+            progress = currentItem.progressPercent,
+            speed = "جاري التحضير...",
+            eta = "--:--"
         )
 
         try {
@@ -559,8 +584,10 @@ class DownloadEngine(
             )
 
         } catch (e: CancellationException) {
-            // Task paused or cancelled cleanly
-            notificationHelper.cancelNotification(downloadId)
+            // Keep paused notification visible if paused; dismiss only if cancelled
+            if (!pausedIds.remove(downloadId)) {
+                notificationHelper.cancelNotification(downloadId)
+            }
         } catch (e: Exception) {
             val rawReason = e.localizedMessage ?: "Network or stream connection error"
             val errorMsg = "${e.javaClass.simpleName}: $rawReason"
@@ -757,23 +784,28 @@ class DownloadEngine(
         sourceUrl: String,
         onProgress: suspend (Int) -> Unit
     ) {
-        val req = Request.Builder()
+        val existingBytes = if (destFile.exists()) destFile.length() else 0L
+        val reqBuilder = Request.Builder()
             .url(urlToFetch)
             .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
             .header("Referer", if (sourceUrl.contains("facebook.com", true)) "https://www.facebook.com/" else sourceUrl)
             .header("Accept", "*/*")
-            .build()
-        val resp = httpClient.newCall(req).execute()
-        if (!resp.isSuccessful) {
+        if (existingBytes > 0L) {
+            reqBuilder.header("Range", "bytes=$existingBytes-")
+        }
+        val resp = httpClient.newCall(reqBuilder.build()).execute()
+        if (!resp.isSuccessful && resp.code != 206) {
             val code = resp.code
             resp.close()
             throw IllegalStateException("DASH track HTTP $code")
         }
+        val isPartial = resp.code == 206
         val body = resp.body ?: throw IllegalStateException("Empty DASH track body")
-        val total = body.contentLength().coerceAtLeast(1L)
-        var written = 0L
+        val contentLen = body.contentLength().coerceAtLeast(1L)
+        val total = if (isPartial) existingBytes + contentLen else contentLen
+        var written = if (isPartial) existingBytes else 0L
         var lastPct = -1
-        FileOutputStream(destFile, false).use { out ->
+        FileOutputStream(destFile, isPartial).use { out ->
             body.byteStream().use { inp ->
                 val buf = ByteArray(32 * 1024)
                 var read: Int
@@ -914,9 +946,18 @@ class DownloadEngine(
                 throw IllegalStateException("No media segments found in HLS playlist")
             }
 
-            var totalBytes = 0L
-            FileOutputStream(partFile, false).use { out ->
-                segments.forEachIndexed { index, segUrl ->
+            val idxFile = File("${targetFile.absolutePath}.hls.idx")
+            val savedStartIndex = if (partFile.exists() && idxFile.exists()) {
+                runCatching { idxFile.readText().trim().toInt() }.getOrDefault(0).coerceIn(0, segments.size)
+            } else {
+                0
+            }
+            val shouldAppend = savedStartIndex > 0 && partFile.exists() && partFile.length() > 0L
+            var totalBytes = if (shouldAppend) partFile.length() else 0L
+
+            FileOutputStream(partFile, shouldAppend).use { out ->
+                for (index in savedStartIndex until segments.size) {
+                    val segUrl = segments[index]
                     var segSuccess = false
                     var lastSegError: Throwable? = null
                     for (segAttempt in 1..4) {
@@ -955,6 +996,9 @@ class DownloadEngine(
                         throw (lastSegError ?: IOException("Failed to download HLS segment $index"))
                     }
 
+                    out.flush()
+                    runCatching { idxFile.writeText((index + 1).toString()) }
+
                     val pct = (((index + 1) * 100) / segments.size).coerceIn(1, 99)
                     downloadDao.update(
                         activeItem.copy(
@@ -967,12 +1011,13 @@ class DownloadEngine(
                             localFilePath = targetFile.absolutePath
                         )
                     )
-                    notificationHelper.showProgressNotification(downloadId, activeItem.title, pct, "HLS", "--:--")
+                    notificationHelper.showProgressNotification(downloadId, activeItem.title, pct, "HLS ${index + 1}/${segments.size}", "--:--")
                 }
             }
 
             if (targetFile.exists()) targetFile.delete()
             partFile.renameTo(targetFile)
+            if (idxFile.exists()) idxFile.delete()
 
             // If user requested M4A audio from an HLS stream, extract the genuine audio track via MediaMuxer
             if (activeItem.mediaType == MediaType.AUDIO && activeItem.containerFormat.equals("m4a", true)) {
@@ -1013,7 +1058,7 @@ class DownloadEngine(
                 mediaTypeIsAudio = currentItem.mediaType == MediaType.AUDIO
             )
         } finally {
-            if (partFile.exists()) partFile.delete()
+            // Preserve partFile and .hls.idx on pause so resume continues from the last completed segment
             activeJobs.remove(downloadId)
             if (activeJobs.isEmpty()) {
                 DownloadForegroundService.stop(context)

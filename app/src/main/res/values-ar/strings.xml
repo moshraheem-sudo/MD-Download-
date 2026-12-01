@@ -160,6 +160,9 @@
     <string name="notification_download_failed_title">تعذر إكمال التنزيل</string>
     <string name="notification_action_open">فتح</string>
     <string name="notification_action_share">مشاركة</string>
+    <string name="notification_action_pause">إيقاف مؤقت</string>
+    <string name="notification_action_resume">استئناف</string>
+    <string name="notification_action_cancel">إلغاء</string>
     <string name="share">مشاركة</string>
 
     <!-- Built-in Media Player -->

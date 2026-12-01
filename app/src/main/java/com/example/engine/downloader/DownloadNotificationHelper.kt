@@ -24,7 +24,7 @@ class DownloadNotificationHelper(private val context: Context) {
     private val notificationManager = NotificationManagerCompat.from(context)
 
     companion object {
-        const val CHANNEL_DOWNLOADING_ID = "channel_md_downloading"
+        const val CHANNEL_DOWNLOADING_ID = "channel_md_downloading_v2"
         const val CHANNEL_COMPLETED_ID = "channel_md_completed"
     }
 
@@ -37,14 +37,16 @@ class DownloadNotificationHelper(private val context: Context) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 ?: return
 
-            // Channel 1: Ongoing downloading progress (silent, no sound spam per frame)
+            // Channel 1: Ongoing downloading progress (IMPORTANCE_DEFAULT with silent sound so Xiaomi/Android 15 always displays progress bar)
             val downloadingChannel = NotificationChannel(
                 CHANNEL_DOWNLOADING_ID,
                 context.getString(R.string.notification_channel_downloading),
-                NotificationManager.IMPORTANCE_LOW
+                NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
                 description = "Ongoing progress notifications for ${context.getString(R.string.app_name)}"
                 setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
             }
 
             // Channel 2: Finished downloads (alerts user with sound and banner)
@@ -63,8 +65,21 @@ class DownloadNotificationHelper(private val context: Context) {
         }
     }
 
+    private fun buildActionPendingIntent(action: String, downloadId: Long, requestOffset: Int): PendingIntent {
+        val intent = Intent(context, DownloadActionReceiver::class.java).apply {
+            this.action = action
+            putExtra(DownloadActionReceiver.EXTRA_DOWNLOAD_ID, downloadId)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            (downloadId * 10 + requestOffset).toInt(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     /**
-     * Updates ongoing download notification with smooth progress, speed, and ETA.
+     * Updates ongoing download notification with smooth progress, percentage, speed, ETA, and Pause/Cancel actions.
      */
     fun showProgressNotification(
         downloadId: Long,
@@ -86,30 +101,104 @@ class DownloadNotificationHelper(private val context: Context) {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
+            val pct = progress.coerceIn(0, 100)
             val appName = context.getString(R.string.app_name)
             val statusText = if (speed.isNotBlank() && speed != "0 kB/s") {
-                "$progress% • $speed • $eta"
+                "$pct% • $speed • $eta"
             } else {
-                "$progress% • $appName"
+                "$pct% • $appName"
             }
+
+            val pausePi = buildActionPendingIntent(DownloadActionReceiver.ACTION_NOTIFICATION_PAUSE, downloadId, 1)
+            val cancelPi = buildActionPendingIntent(DownloadActionReceiver.ACTION_NOTIFICATION_CANCEL, downloadId, 2)
 
             val builder = NotificationCompat.Builder(context, CHANNEL_DOWNLOADING_ID)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle(title)
+                .setContentTitle("$title ($pct%)")
                 .setContentText(statusText)
                 .setSubText(appName)
-                .setProgress(100, progress.coerceIn(0, 100), false)
+                .setProgress(100, pct, pct == 0)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setShowWhen(false)
+                .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setContentIntent(pendingIntent)
+                .addAction(
+                    android.R.drawable.ic_media_pause,
+                    context.getString(R.string.notification_action_pause),
+                    pausePi
+                )
+                .addAction(
+                    android.R.drawable.ic_menu_close_clear_cancel,
+                    context.getString(R.string.notification_action_cancel),
+                    cancelPi
+                )
                 .setColor(0xFF4F46E5.toInt())
-                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
 
             notificationManager.notify(downloadId.toInt(), builder.build())
         } catch (ignored: SecurityException) {
-            // Android 13 permission denied gracefully
+            // Android 13+ permission denied gracefully
         } catch (ignored: Exception) {
             // Safe fallback
+        }
+    }
+
+    /**
+     * Shows a paused download notification with current progress bar and Resume/Cancel buttons.
+     */
+    fun showPausedNotification(
+        downloadId: Long,
+        title: String,
+        progress: Int
+    ) {
+        try {
+            if (!notificationManager.areNotificationsEnabled()) return
+
+            val openAppIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                downloadId.toInt(),
+                openAppIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val pct = progress.coerceIn(0, 100)
+            val resumePi = buildActionPendingIntent(DownloadActionReceiver.ACTION_NOTIFICATION_RESUME, downloadId, 3)
+            val cancelPi = buildActionPendingIntent(DownloadActionReceiver.ACTION_NOTIFICATION_CANCEL, downloadId, 4)
+
+            val builder = NotificationCompat.Builder(context, CHANNEL_DOWNLOADING_ID)
+                .setSmallIcon(android.R.drawable.ic_media_pause)
+                .setContentTitle(title)
+                .setContentText("${context.getString(R.string.status_paused)} • $pct%")
+                .setSubText(context.getString(R.string.app_name))
+                .setProgress(100, pct, false)
+                .setOngoing(false)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setContentIntent(pendingIntent)
+                .addAction(
+                    android.R.drawable.ic_media_play,
+                    context.getString(R.string.notification_action_resume),
+                    resumePi
+                )
+                .addAction(
+                    android.R.drawable.ic_menu_close_clear_cancel,
+                    context.getString(R.string.notification_action_cancel),
+                    cancelPi
+                )
+                .setColor(0xFFF59E0B.toInt())
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+
+            notificationManager.notify(downloadId.toInt(), builder.build())
+        } catch (ignored: SecurityException) {
+        } catch (ignored: Exception) {
         }
     }
 
