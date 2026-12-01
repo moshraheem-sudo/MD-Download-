@@ -46,7 +46,7 @@ class ExampleRobolectricTest {
         val appName = context.getString(R.string.app_name)
         val devCredit = context.getString(R.string.developer_credit)
 
-        assertEquals("MD Download", appName)
+        assertEquals("IRQ Download", appName)
         assertTrue(devCredit.contains("Eng. Mohammed Shaheed Al-A'ajibi"))
     }
 

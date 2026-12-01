@@ -43,7 +43,7 @@ class DownloadNotificationHelper(private val context: Context) {
                 context.getString(R.string.notification_channel_downloading),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Ongoing progress notifications for MD Download"
+                description = "Ongoing progress notifications for ${context.getString(R.string.app_name)}"
                 setShowBadge(false)
             }
 
@@ -86,17 +86,18 @@ class DownloadNotificationHelper(private val context: Context) {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
+            val appName = context.getString(R.string.app_name)
             val statusText = if (speed.isNotBlank() && speed != "0 kB/s") {
                 "$progress% • $speed • $eta"
             } else {
-                "$progress% • MD Download"
+                "$progress% • $appName"
             }
 
             val builder = NotificationCompat.Builder(context, CHANNEL_DOWNLOADING_ID)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentTitle(title)
                 .setContentText(statusText)
-                .setSubText("MD Download")
+                .setSubText(appName)
                 .setProgress(100, progress.coerceIn(0, 100), false)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
@@ -169,7 +170,7 @@ class DownloadNotificationHelper(private val context: Context) {
                 .setSmallIcon(android.R.drawable.stat_sys_download_done)
                 .setContentTitle(completedTitle)
                 .setContentText(title)
-                .setSubText("MD Download")
+                .setSubText(context.getString(R.string.app_name))
                 .setAutoCancel(true)
                 .setOngoing(false)
                 .setContentIntent(viewPendingIntent)
@@ -223,7 +224,7 @@ class DownloadNotificationHelper(private val context: Context) {
                 .setSmallIcon(android.R.drawable.stat_notify_error)
                 .setContentTitle(failedTitle)
                 .setContentText("$title: $reason")
-                .setSubText("MD Download")
+                .setSubText(context.getString(R.string.app_name))
                 .setAutoCancel(true)
                 .setOngoing(false)
                 .setContentIntent(pendingIntent)

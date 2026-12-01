@@ -11,7 +11,10 @@ import com.example.data.model.MediaMetadata
 import com.example.data.model.MediaType
 import com.example.data.repository.DownloadRepository
 import com.example.engine.downloader.DownloadEngine
+import com.example.engine.downloader.MediaMuxerHelper
 import com.example.engine.extractor.MediaExtractor
+import com.example.engine.extractor.facebook.FacebookUrlResolver
+import com.example.util.FeatureFlags
 import com.example.util.StorageSpaceInfo
 import com.example.util.StorageUtils
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -102,6 +105,17 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
     private val _maxConcurrency = MutableStateFlow(3)
     val maxConcurrency: StateFlow<Int> = _maxConcurrency.asStateFlow()
 
+    // Feature Flag: Facebook Media Extraction Engine
+    private val _facebookEngineEnabled = MutableStateFlow(
+        FeatureFlags.isFacebookEngineEnabled(application)
+    )
+    val facebookEngineEnabled: StateFlow<Boolean> = _facebookEngineEnabled.asStateFlow()
+
+    // Clipboard Auto-Detection for Facebook Links
+    private val _detectedClipboardFacebookUrl = MutableStateFlow<String?>(null)
+    val detectedClipboardFacebookUrl: StateFlow<String?> = _detectedClipboardFacebookUrl.asStateFlow()
+    private var lastHandledClipboardUrl: String? = null
+
     // In-App Media Player
     private val _activePlayingMedia = MutableStateFlow<MediaDownload?>(null)
     val activePlayingMedia: StateFlow<MediaDownload?> = _activePlayingMedia.asStateFlow()
@@ -188,6 +202,36 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
         _maxConcurrency.value = count
     }
 
+    fun setFacebookEngineEnabled(enabled: Boolean) {
+        FeatureFlags.setFacebookEngineEnabled(getApplication(), enabled)
+        _facebookEngineEnabled.value = enabled
+    }
+
+    fun checkClipboardForFacebookUrl(context: android.content.Context) {
+        runCatching {
+            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                ?: return
+            val clip = cm.primaryClip ?: return
+            if (clip.itemCount <= 0) return
+            val rawText = clip.getItemAt(0).text?.toString() ?: return
+            val extracted = MediaExtractor.sanitizeAndExtractUrl(rawText)
+            if (extracted.isNotBlank() &&
+                extracted != lastHandledClipboardUrl &&
+                FacebookUrlResolver.isFacebookUrl(extracted)
+            ) {
+                lastHandledClipboardUrl = extracted
+                _detectedClipboardFacebookUrl.value = extracted
+                if (_urlInput.value.isBlank()) {
+                    _urlInput.value = extracted
+                }
+            }
+        }
+    }
+
+    fun dismissDetectedClipboardFacebookUrl() {
+        _detectedClipboardFacebookUrl.value = null
+    }
+
     fun refreshStorageInfo() {
         _storageInfo.value = StorageUtils.getStorageSpaceInfo()
     }
@@ -236,10 +280,15 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
         val finalTitle = title.ifBlank { meta.title }
 
         viewModelScope.launch {
+            val resolvedStreamUrl = if (!fmt.audioStreamUrl.isNullOrBlank()) {
+                "${fmt.streamUrl}${MediaMuxerHelper.MUX_SEPARATOR}${fmt.audioStreamUrl}"
+            } else {
+                fmt.streamUrl
+            }
             val downloadItem = MediaDownload(
                 title = finalTitle,
                 sourceUrl = meta.url,
-                downloadUrl = fmt.streamUrl,
+                downloadUrl = resolvedStreamUrl,
                 mediaType = fmt.mediaType,
                 quality = fmt.resolutionOrQuality,
                 containerFormat = fmt.containerFormat,
@@ -366,10 +415,16 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
                         ?: meta.formats.first()
                 }
 
+                val resolvedStreamUrl = if (!chosenFormat.audioStreamUrl.isNullOrBlank() && !isAudio) {
+                    "${chosenFormat.streamUrl}${MediaMuxerHelper.MUX_SEPARATOR}${chosenFormat.audioStreamUrl}"
+                } else {
+                    chosenFormat.streamUrl
+                }
+
                 val downloadItem = MediaDownload(
                     title = meta.title.ifBlank { fallbackTitle.ifBlank { "Media Download" } },
                     sourceUrl = pageUrl,
-                    downloadUrl = chosenFormat.streamUrl,
+                    downloadUrl = resolvedStreamUrl,
                     mediaType = if (isAudio) MediaType.AUDIO else chosenFormat.mediaType,
                     quality = chosenFormat.resolutionOrQuality,
                     containerFormat = if (isAudio && chosenFormat.containerFormat == "mp4") "mp3" else chosenFormat.containerFormat,

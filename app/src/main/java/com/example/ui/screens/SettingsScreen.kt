@@ -77,6 +77,7 @@ fun SettingsScreen(
     val currentLang by viewModel.selectedLanguage.collectAsState()
     val themeMode by viewModel.themeMode.collectAsState()
     val maxConcurrency by viewModel.maxConcurrency.collectAsState()
+    val facebookEngineEnabled by viewModel.facebookEngineEnabled.collectAsState()
     val storageInfo by viewModel.storageInfo.collectAsState()
 
     var showClearConfirmDialog by remember { mutableStateOf(false) }
@@ -284,6 +285,44 @@ fun SettingsScreen(
                             Icon(Icons.Default.Add, contentDescription = "Increase")
                         }
                     }
+                }
+            }
+        }
+
+        // Facebook Media Extraction Engine Feature Flag Card
+        item {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_facebook_engine_card"),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.setting_facebook_engine),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = stringResource(R.string.setting_facebook_engine_desc),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = facebookEngineEnabled,
+                        onCheckedChange = { viewModel.setFacebookEngineEnabled(it) },
+                        modifier = Modifier.testTag("facebook_engine_switch")
+                    )
                 }
             }
         }

@@ -98,6 +98,7 @@ fun HomeScreen(
     val selectedFormat by viewModel.selectedFormat.collectAsState()
     val selectedMediaType by viewModel.selectedMediaType.collectAsState()
     val customFileName by viewModel.customFileName.collectAsState()
+    val detectedClipboardFbUrl by viewModel.detectedClipboardFacebookUrl.collectAsState()
 
     LazyColumn(
         modifier = modifier
@@ -184,7 +185,8 @@ fun HomeScreen(
                 val platforms = listOf(
                     Triple("YouTube", "https://m.youtube.com", Color(0xFFFF2222)),
                     Triple("TikTok", "https://www.tiktok.com", Color(0xFF00F2FE)),
-                    Triple("Instagram", "https://www.instagram.com", Color(0xFFE1306C))
+                    Triple("Instagram", "https://www.instagram.com", Color(0xFFE1306C)),
+                    Triple("Facebook", "https://m.facebook.com", Color(0xFF1877F2))
                 )
 
                 items(platforms) { (name, targetUrl, brandColor) ->
@@ -211,6 +213,74 @@ fun HomeScreen(
                                 text = name,
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Auto-detected Facebook URL from clipboard banner
+        if (!detectedClipboardFbUrl.isNullOrBlank()) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("clipboard_fb_banner"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = Color(0xFF1877F2).copy(alpha = 0.14f)
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFF1877F2).copy(alpha = 0.4f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.clipboard_fb_detected),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = detectedClipboardFbUrl.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                val target = detectedClipboardFbUrl.orEmpty()
+                                viewModel.dismissDetectedClipboardFacebookUrl()
+                                if (target.isNotBlank()) {
+                                    viewModel.setUrlInput(target)
+                                    viewModel.analyzeUrl(target)
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.btn_analyze_now),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        IconButton(
+                            onClick = { viewModel.dismissDetectedClipboardFacebookUrl() },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Dismiss",
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }

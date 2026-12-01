@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">MD Download</string>
+    <string name="app_name">IRQ Download</string>
     <string name="app_tagline">Next-Gen Media Downloader &amp; Stream Manager</string>
     <string name="developer_credit">Designed and developed by Eng. Mohammed Shaheed Al-A\'ajibi</string>
     <string name="developer_name">Eng. Mohammed Shaheed Al-A\'ajibi</string>
@@ -38,8 +38,8 @@
 
     <!-- Home Screen -->
     <string name="home_hero_title">Universal Media Downloader</string>
-    <string name="home_hero_subtitle">Download high-definition videos and audios exclusively from YouTube, TikTok, and Instagram with multiple qualities.</string>
-    <string name="url_input_hint">Paste link (YouTube, TikTok, Instagram, direct MP4/MP3)...</string>
+    <string name="home_hero_subtitle">Download high-definition videos and audios from YouTube, TikTok, Instagram, and Facebook with multiple qualities.</string>
+    <string name="url_input_hint">Paste link (YouTube, TikTok, Instagram, Facebook, direct MP4/MP3)...</string>
     <string name="btn_paste">Paste</string>
     <string name="btn_analyze">Analyze Link</string>
     <string name="stat_active">Active</string>
@@ -52,7 +52,7 @@
     <string name="sample_audio_mp3">Direct MP3 Audio</string>
     <string name="sample_webm_video">Direct WebM Video</string>
     <string name="sample_tiktok">TikTok Video</string>
-    <string name="sample_facebook">Instagram Story / Clip</string>
+    <string name="sample_facebook">Facebook Video / Reel</string>
     <string name="sample_instagram">Instagram Reel</string>
     <string name="sample_youtube">YouTube Video</string>
 
@@ -122,7 +122,11 @@
     <string name="storage_default_path">Internal Storage > Downloads</string>
     <string name="btn_clear_history">Clear Download History</string>
     <string name="dialog_clear_confirm">Are you sure you want to clear your download history?</string>
-    <string name="section_about">About MediaFlow Pro</string>
+    <string name="setting_facebook_engine">Facebook Media Extraction Engine</string>
+    <string name="setting_facebook_engine_desc">Multi-strategy extractor for Reels, Watch, Share links &amp; HD/4K DASH</string>
+    <string name="clipboard_fb_detected">Facebook link detected from clipboard</string>
+    <string name="btn_analyze_now">Analyze Now</string>
+    <string name="section_about">About IRQ Download</string>
     <string name="app_version">Version 2.4 (Build 2026)</string>
     <string name="dialog_confirm">Confirm</string>
     <string name="dialog_cancel">Cancel</string>

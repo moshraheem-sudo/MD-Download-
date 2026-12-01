@@ -11,7 +11,9 @@ import com.example.data.dao.DownloadDao
 import com.example.data.model.DownloadStatus
 import com.example.data.model.MediaDownload
 import com.example.data.model.MediaType
+import com.example.engine.extractor.MediaExtractor
 import com.example.engine.extractor.SaveTubeYouTubeEngine
+import com.example.engine.extractor.facebook.FacebookMediaExtractionEngine
 import com.example.util.FormatUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -190,6 +192,38 @@ class DownloadEngine(
                 downloadDao.update(currentItem)
             }
 
+            // Proactive expiration check for Facebook CDN URLs (oe= timestamp)
+            if (FacebookMediaExtractionEngine.isFbCdnUrlExpired(activeDownloadUrl) &&
+                currentItem.sourceUrl.startsWith("http", true)
+            ) {
+                FacebookMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
+                val freshMeta = MediaExtractor.extract(currentItem.sourceUrl).getOrNull()
+                val refreshed = selectMatchingFormatUrl(freshMeta, currentItem)
+                if (!refreshed.isNullOrBlank()) {
+                    activeDownloadUrl = refreshed
+                    currentItem = currentItem.copy(downloadUrl = activeDownloadUrl)
+                    downloadDao.update(currentItem)
+                }
+            }
+
+            // If this is a DASH muxed format (video||AUDIO_MUX||audio), download both tracks & mux locally
+            if (activeDownloadUrl.contains(MediaMuxerHelper.MUX_SEPARATOR)) {
+                val parts = activeDownloadUrl.split(MediaMuxerHelper.MUX_SEPARATOR, limit = 2)
+                val videoUrl = parts[0]
+                val audioUrl = parts.getOrNull(1).orEmpty()
+                if (audioUrl.isNotBlank()) {
+                    executeMuxedDashDownload(
+                        downloadId = downloadId,
+                        currentItem = currentItem,
+                        videoUrl = videoUrl,
+                        audioUrl = audioUrl,
+                        targetFile = targetFile,
+                        safeTitle = safeTitle
+                    )
+                    return@withContext
+                }
+            }
+
             val browserUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
             fun buildStreamRequest(urlToFetch: String, rangeStart: Long): Request {
                 val reqBuilder = Request.Builder()
@@ -270,19 +304,10 @@ class DownloadEngine(
                         preferredQuality = currentItem.quality
                     )
                 } else if (currentItem.sourceUrl.startsWith("http", true)) {
-                    // Re-extract fresh stream for Facebook, OK.ru, Instagram, etc.
-                    val freshMeta = com.example.engine.extractor.MediaExtractor.extract(currentItem.sourceUrl).getOrNull()
-                    if (freshMeta != null) {
-                        val digits = Regex("(\\d{3,4})").find(currentItem.quality)?.groupValues?.get(1) ?: "720"
-                        refreshedUrl = if (currentItem.mediaType == MediaType.AUDIO) {
-                            freshMeta.formats.firstOrNull { it.mediaType == MediaType.AUDIO }?.streamUrl
-                                ?: freshMeta.formats.firstOrNull()?.streamUrl
-                        } else {
-                            freshMeta.formats.filter { it.mediaType == MediaType.VIDEO }.firstOrNull {
-                                it.resolutionOrQuality.contains(digits, true) || it.label.contains(digits, true)
-                            }?.streamUrl ?: freshMeta.formats.firstOrNull { it.mediaType == MediaType.VIDEO }?.streamUrl
-                        }
-                    }
+                    // Invalidate Facebook cache & re-extract fresh stream for Facebook, OK.ru, Instagram, etc.
+                    FacebookMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
+                    val freshMeta = MediaExtractor.extract(currentItem.sourceUrl).getOrNull()
+                    refreshedUrl = selectMatchingFormatUrl(freshMeta, currentItem)
                 }
 
                 if (!refreshedUrl.isNullOrBlank() && refreshedUrl != activeDownloadUrl) {
@@ -379,6 +404,12 @@ class DownloadEngine(
             if (partFile.exists()) {
                 if (targetFile.exists()) targetFile.delete()
                 partFile.renameTo(targetFile)
+            }
+
+            // Verify file integrity & playability before marking COMPLETED
+            if (!MediaMuxerHelper.verifyMediaFilePlayable(targetFile, currentItem.mediaType == MediaType.AUDIO)) {
+                targetFile.delete()
+                throw IllegalStateException("Downloaded media file is corrupted or unplayable.")
             }
 
             // Export to public MediaStore so other apps & Gallery can see it immediately
@@ -560,6 +591,150 @@ class DownloadEngine(
         }
 
         throw IllegalStateException("Timed out waiting for cloud stream preparation")
+    }
+
+    private fun selectMatchingFormatUrl(
+        freshMeta: com.example.data.model.MediaMetadata?,
+        item: MediaDownload
+    ): String? {
+        if (freshMeta == null) return null
+        val digits = Regex("(\\d{3,4})").find(item.quality)?.groupValues?.get(1) ?: "720"
+        val chosen = if (item.mediaType == MediaType.AUDIO) {
+            freshMeta.formats.firstOrNull { it.mediaType == MediaType.AUDIO }
+                ?: freshMeta.formats.firstOrNull()
+        } else {
+            freshMeta.formats.filter { it.mediaType == MediaType.VIDEO }.firstOrNull {
+                it.resolutionOrQuality.contains(digits, true) || it.label.contains(digits, true)
+            } ?: freshMeta.formats.firstOrNull { it.mediaType == MediaType.VIDEO }
+        } ?: return null
+        return if (!chosen.audioStreamUrl.isNullOrBlank()) {
+            "${chosen.streamUrl}${MediaMuxerHelper.MUX_SEPARATOR}${chosen.audioStreamUrl}"
+        } else {
+            chosen.streamUrl
+        }
+    }
+
+    private suspend fun executeMuxedDashDownload(
+        downloadId: Long,
+        currentItem: MediaDownload,
+        videoUrl: String,
+        audioUrl: String,
+        targetFile: File,
+        safeTitle: String
+    ) {
+        val tempVideo = File(safeDownloadDir, "${safeTitle}_v_${downloadId}.mp4")
+        val tempAudio = File(safeDownloadDir, "${safeTitle}_a_${downloadId}.m4a")
+        try {
+            downloadSingleTrackToFile(videoUrl, tempVideo, currentItem.sourceUrl) { pct ->
+                val scaled = (pct * 0.70).toInt().coerceIn(1, 70)
+                downloadDao.update(
+                    currentItem.copy(
+                        progressPercent = scaled,
+                        status = DownloadStatus.DOWNLOADING,
+                        downloadSpeed = "DASH Video...",
+                        eta = "00:05",
+                        localFilePath = targetFile.absolutePath
+                    )
+                )
+                notificationHelper.showProgressNotification(downloadId, currentItem.title, scaled, "DASH Video", "00:05")
+            }
+            downloadSingleTrackToFile(audioUrl, tempAudio, currentItem.sourceUrl) { pct ->
+                val scaled = 70 + (pct * 0.25).toInt().coerceIn(1, 25)
+                downloadDao.update(
+                    currentItem.copy(
+                        progressPercent = scaled,
+                        status = DownloadStatus.DOWNLOADING,
+                        downloadSpeed = "DASH Audio...",
+                        eta = "00:02",
+                        localFilePath = targetFile.absolutePath
+                    )
+                )
+                notificationHelper.showProgressNotification(downloadId, currentItem.title, scaled, "DASH Audio", "00:02")
+            }
+
+            downloadDao.update(
+                currentItem.copy(
+                    progressPercent = 96,
+                    status = DownloadStatus.DOWNLOADING,
+                    downloadSpeed = "Muxing...",
+                    eta = "00:01"
+                )
+            )
+
+            val muxed = MediaMuxerHelper.muxVideoAndAudio(tempVideo, tempAudio, targetFile)
+            if (!muxed) {
+                throw IllegalStateException("Failed to mux DASH video and audio tracks.")
+            }
+            if (!MediaMuxerHelper.verifyMediaFilePlayable(targetFile, false)) {
+                targetFile.delete()
+                throw IllegalStateException("Muxed video file failed playability verification.")
+            }
+
+            val mediaStoreUri = publishToMediaStore(targetFile, safeTitle, currentItem.containerFormat)
+            downloadDao.update(
+                currentItem.copy(
+                    downloadedBytes = targetFile.length(),
+                    totalBytes = targetFile.length(),
+                    progressPercent = 100,
+                    status = DownloadStatus.COMPLETED,
+                    downloadSpeed = "0 kB/s",
+                    eta = "00:00",
+                    localFilePath = targetFile.absolutePath,
+                    mediaStoreUri = mediaStoreUri?.toString(),
+                    completedAt = System.currentTimeMillis()
+                )
+            )
+            notificationHelper.showCompletedNotification(
+                downloadId = downloadId,
+                title = safeTitle,
+                file = targetFile,
+                mediaTypeIsAudio = false
+            )
+        } finally {
+            if (tempVideo.exists()) tempVideo.delete()
+            if (tempAudio.exists()) tempAudio.delete()
+            activeJobs.remove(downloadId)
+        }
+    }
+
+    private suspend fun downloadSingleTrackToFile(
+        urlToFetch: String,
+        destFile: File,
+        sourceUrl: String,
+        onProgress: suspend (Int) -> Unit
+    ) {
+        val req = Request.Builder()
+            .url(urlToFetch)
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+            .header("Referer", if (sourceUrl.contains("facebook.com", true)) "https://www.facebook.com/" else sourceUrl)
+            .header("Accept", "*/*")
+            .build()
+        val resp = httpClient.newCall(req).execute()
+        if (!resp.isSuccessful) {
+            val code = resp.code
+            resp.close()
+            throw IllegalStateException("DASH track HTTP $code")
+        }
+        val body = resp.body ?: throw IllegalStateException("Empty DASH track body")
+        val total = body.contentLength().coerceAtLeast(1L)
+        var written = 0L
+        var lastPct = -1
+        FileOutputStream(destFile, false).use { out ->
+            body.byteStream().use { inp ->
+                val buf = ByteArray(32 * 1024)
+                var read: Int
+                while (inp.read(buf).also { read = it } != -1) {
+                    out.write(buf, 0, read)
+                    written += read
+                    val pct = ((written * 100) / total).toInt().coerceIn(0, 100)
+                    if (pct >= lastPct + 10) {
+                        lastPct = pct
+                        onProgress(pct)
+                    }
+                }
+            }
+        }
+        resp.close()
     }
 
     private fun publishToMediaStore(sourceFile: File, title: String, ext: String): Uri? {

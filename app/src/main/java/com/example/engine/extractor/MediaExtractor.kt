@@ -3,6 +3,9 @@ package com.example.engine.extractor
 import com.example.data.model.MediaFormatOption
 import com.example.data.model.MediaMetadata
 import com.example.data.model.MediaType
+import com.example.engine.extractor.facebook.FacebookMediaExtractionEngine
+import com.example.engine.extractor.facebook.FacebookUrlResolver
+import com.example.util.FeatureFlags
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -84,28 +87,22 @@ object MediaExtractor {
                 cleanUrl
             }
 
-            // Reject platforms explicitly removed per user requirement (Facebook, OK.ru, Twitter/X, Pinterest)
-            val isExcludedPlatform = FACEBOOK_PATTERN.matcher(validUrl).find() ||
-                validUrl.contains("facebook.com", true) ||
-                validUrl.contains("fb.watch", true) ||
-                validUrl.contains("fb.com", true) ||
-                OK_RU_PATTERN.matcher(validUrl).find() ||
-                validUrl.contains("ok.ru", true) ||
-                validUrl.contains("odnoklassniki.ru", true) ||
-                TWITTER_PATTERN.matcher(validUrl).find() ||
-                validUrl.contains("twitter.com", true) ||
-                validUrl.contains("x.com", true) ||
-                PINTEREST_PATTERN.matcher(validUrl).find() ||
-                validUrl.contains("pinterest", true) ||
-                validUrl.contains("pin.it", true)
-
-            if (isExcludedPlatform) {
-                return@withContext Result.failure(
-                    IllegalArgumentException("تم إلغاء دعم هذا الموقع لعدم استقراره. يدعم هذا التطبيق حالياً وبشكل احترافي فائق السرعة فقط: تيك توك (TikTok)، انستغرام (Instagram)، ويوتيوب (YouTube).")
-                )
+            // 1. Facebook (Dedicated Multi-Strategy Engine behind Feature Flag)
+            if (FacebookUrlResolver.isFacebookUrl(validUrl) || FACEBOOK_PATTERN.matcher(validUrl).find()) {
+                if (FeatureFlags.isFacebookEngineEnabled()) {
+                    return@withContext FacebookMediaExtractionEngine.extract(validUrl)
+                } else {
+                    val legacyFbResult = extractFacebook(validUrl)
+                    if (legacyFbResult.isSuccess) {
+                        return@withContext legacyFbResult
+                    }
+                    return@withContext Result.failure(
+                        IllegalStateException("محرك فيسبوك المتقدم معطل حالياً من الإعدادات. يمكنك تفعيله أو استخدام المتصفح المدمج.")
+                    )
+                }
             }
 
-            // 1. TikTok (TikTok Web, vt.tiktok, vm.tiktok, t/...)
+            // 2. TikTok (TikTok Web, vt.tiktok, vm.tiktok, t/...)
             if (TIKTOK_PATTERN.matcher(validUrl).find() || validUrl.contains("tiktok.com", true)) {
                 val tiktokResult = extractTikTok(validUrl)
                 if (tiktokResult.isSuccess) {
@@ -113,7 +110,7 @@ object MediaExtractor {
                 }
             }
 
-            // 2. Instagram (reels, posts, tv, stories)
+            // 3. Instagram (reels, posts, tv, stories)
             val igMatcher = INSTAGRAM_PATTERN.matcher(validUrl)
             val isIgMatch = igMatcher.find()
             if (isIgMatch || validUrl.contains("instagram.com", true) || validUrl.contains("instagr.am", true)) {
@@ -124,7 +121,34 @@ object MediaExtractor {
                 }
             }
 
-            // 3. YouTube (videos, shorts, youtu.be, music)
+            // 4. Twitter / X
+            val twMatcher = TWITTER_PATTERN.matcher(validUrl)
+            if (twMatcher.find() || validUrl.contains("twitter.com", true) || validUrl.contains("x.com", true)) {
+                val m = TWITTER_PATTERN.matcher(validUrl)
+                val statusId = if (m.find()) m.group(1) ?: "" else ""
+                val twResult = extractTwitter(validUrl, statusId)
+                if (twResult.isSuccess) {
+                    return@withContext twResult
+                }
+            }
+
+            // 5. OK.ru
+            if (OK_RU_PATTERN.matcher(validUrl).find() || validUrl.contains("ok.ru", true) || validUrl.contains("odnoklassniki.ru", true)) {
+                val okResult = extractOkRu(validUrl)
+                if (okResult.isSuccess) {
+                    return@withContext okResult
+                }
+            }
+
+            // 6. Pinterest
+            if (PINTEREST_PATTERN.matcher(validUrl).find() || validUrl.contains("pinterest", true) || validUrl.contains("pin.it", true)) {
+                val pinResult = extractPinterest(validUrl)
+                if (pinResult.isSuccess) {
+                    return@withContext pinResult
+                }
+            }
+
+            // 7. YouTube (videos, shorts, youtu.be, music)
             val ytMatcher = YOUTUBE_PATTERN.matcher(validUrl)
             if (ytMatcher.find() || validUrl.contains("youtube.com", true) || validUrl.contains("youtu.be", true)) {
                 val matcher = YOUTUBE_PATTERN.matcher(validUrl)
@@ -135,14 +159,14 @@ object MediaExtractor {
                 }
             }
 
-            // 4. Direct media stream probe (Direct media files e.g. .mp4, .mp3, .m4a, .webm)
+            // 8. Direct media stream probe (Direct media files e.g. .mp4, .mp3, .m4a, .webm)
             val directResult = probeGenericMedia(validUrl)
             if (directResult.isSuccess) {
                 return@withContext directResult
             }
 
             Result.failure(
-                IllegalArgumentException("تعذر استخراج الوسائط. يرجى التأكد من أن الرابط من يوتيوب، تيك توك، أو انستغرام ويعمل بشكل علني.")
+                IllegalArgumentException("تعذر استخراج الوسائط من هذا الرابط. يرجى التحقق من أن الرابط عام وصالح.")
             )
         } catch (e: Exception) {
             Result.failure(e)
