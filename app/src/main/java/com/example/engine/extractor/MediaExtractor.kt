@@ -288,7 +288,7 @@ object MediaExtractor {
                             val formatsList = mutableListOf<MediaFormatOption>()
 
                             // TikTok Photo Mode / Slideshow images (avoid dark/blank video fallback)
-                            if (hasPhotoSlides && imagesArray != null) {
+                            if (imagesArray != null && imagesArray.length() > 0) {
                                 for (imgIdx in 0 until imagesArray.length()) {
                                     val rawImg = imagesArray.optString(imgIdx)
                                     val imgUrl = normalizeTikWmUrl(rawImg)
