@@ -1,5 +1,6 @@
 package com.example.engine.downloader
 
+import android.graphics.Bitmap
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -7,6 +8,7 @@ import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.nio.ByteBuffer
 
 /**
@@ -17,6 +19,64 @@ import java.nio.ByteBuffer
 object MediaMuxerHelper {
 
     const val MUX_SEPARATOR = "||AUDIO_MUX||"
+    const val FRAME_EXTRACT_PREFIX = "FRAME_EXTRACT||"
+
+    /**
+     * Extracts the genuine audio track from an MP4/video container into [outputM4a]
+     * using Android's MediaExtractor + MediaMuxer (never just renaming the extension).
+     */
+    fun extractAudioTrackToM4a(sourceFile: File, outputM4a: File): Boolean {
+        if (!sourceFile.exists() || sourceFile.length() < 512) return false
+        val extractor = MediaExtractor()
+        var muxer: MediaMuxer? = null
+        return try {
+            extractor.setDataSource(sourceFile.absolutePath)
+            val audioTrackIndex = findTrackIndex(extractor, "audio/")
+            if (audioTrackIndex < 0) return false
+
+            extractor.selectTrack(audioTrackIndex)
+            val audioFormat = extractor.getTrackFormat(audioTrackIndex)
+            if (outputM4a.exists()) outputM4a.delete()
+            muxer = MediaMuxer(outputM4a.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val muxTrack = muxer.addTrack(audioFormat)
+            muxer.start()
+
+            val buffer = ByteBuffer.allocate(512 * 1024)
+            val bufferInfo = MediaCodec.BufferInfo()
+            copySamples(extractor, muxer, muxTrack, buffer, bufferInfo)
+            muxer.stop()
+            outputM4a.exists() && outputM4a.length() > 512
+        } catch (_: Exception) {
+            false
+        } finally {
+            runCatching { muxer?.release() }
+            runCatching { extractor.release() }
+        }
+    }
+
+    /**
+     * Extracts a still JPEG frame from [videoFile] at [timeUs] into [outputJpg].
+     */
+    fun extractVideoFrameToJpg(videoFile: File, outputJpg: File, timeUs: Long = 1_000_000L): Boolean {
+        if (!videoFile.exists() || videoFile.length() < 1024) return false
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(videoFile.absolutePath)
+            val bmp = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: return false
+            if (outputJpg.exists()) outputJpg.delete()
+            FileOutputStream(outputJpg).use { out ->
+                bmp.compress(Bitmap.CompressFormat.JPEG, 95, out)
+            }
+            bmp.recycle()
+            outputJpg.exists() && outputJpg.length() > 512
+        } catch (_: Exception) {
+            false
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
 
     /**
      * Muxes a video-only MP4 file and an audio-only M4A/MP4 file into [outputFile].

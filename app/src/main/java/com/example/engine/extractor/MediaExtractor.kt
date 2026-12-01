@@ -6,6 +6,7 @@ import com.example.data.model.MediaType
 import com.example.engine.extractor.dailymotion.DailymotionMediaExtractionEngine
 import com.example.engine.extractor.facebook.FacebookMediaExtractionEngine
 import com.example.engine.extractor.facebook.FacebookUrlResolver
+import com.example.engine.extractor.instagram.InstagramUnifiedMediaEngine
 import com.example.engine.extractor.okru.OdnoklassnikiMediaExtractionEngine
 import com.example.engine.extractor.okru.OdnoklassnikiUrlResolver
 import com.example.engine.torrent.TorrentEngine
@@ -128,15 +129,15 @@ object MediaExtractor {
                 }
             }
 
-            // 3. Instagram (reels, posts, tv, stories)
-            val igMatcher = INSTAGRAM_PATTERN.matcher(validUrl)
-            val isIgMatch = igMatcher.find()
-            if (isIgMatch || validUrl.contains("instagram.com", true) || validUrl.contains("instagr.am", true)) {
-                val shortcode = if (isIgMatch) igMatcher.group(1) ?: "" else extractInstagramShortcode(validUrl)
-                val igResult = extractInstagram(validUrl, shortcode)
-                if (igResult.isSuccess) {
-                    return@withContext igResult
-                }
+            // 3. Instagram (Unified Instagram Media Engine: Video, Reels, Photo, Carousel, Audio)
+            if (InstagramUnifiedMediaEngine.isInstagramUrl(validUrl) || INSTAGRAM_PATTERN.matcher(validUrl).find()) {
+                val unifiedIg = InstagramUnifiedMediaEngine.extract(validUrl)
+                if (unifiedIg.isSuccess) return@withContext unifiedIg
+                val igMatcher = INSTAGRAM_PATTERN.matcher(validUrl)
+                val shortcode = if (igMatcher.find()) igMatcher.group(1) ?: "" else extractInstagramShortcode(validUrl)
+                val legacyIg = extractInstagram(validUrl, shortcode)
+                if (legacyIg.isSuccess) return@withContext legacyIg
+                return@withContext unifiedIg
             }
 
             // 4. Twitter / X
@@ -1029,10 +1030,7 @@ object MediaExtractor {
                 val candidatePages = listOf(
                     "https://www.instagram.com/reel/$code/embed/captioned/" to DESKTOP_USER_AGENT,
                     "https://www.instagram.com/p/$code/embed/captioned/" to DESKTOP_USER_AGENT,
-                    "https://ddinstagram.com/reel/$code" to "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)",
-                    "https://vxinstagram.com/reel/$code" to "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)",
-                    "https://vxinstagram.com/p/$code" to "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)",
-                    "https://instagramez.com/reel/$code" to "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)"
+                    "https://ddinstagram.com/reel/$code" to "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)"
                 )
 
                 for ((pageUrl, ua) in candidatePages) {
@@ -2206,9 +2204,9 @@ object MediaExtractor {
                         MediaFormatOption(
                             formatId = "web_direct_audio",
                             mediaType = MediaType.AUDIO,
-                            label = "Original Audio Track (MP3)",
-                            resolutionOrQuality = "192 kbps",
-                            containerFormat = "mp3",
+                            label = "Original Audio Track (M4A)",
+                            resolutionOrQuality = "128 kbps M4A",
+                            containerFormat = "m4a",
                             estimatedSizeBytes = 4_000_000L,
                             streamUrl = directStreamFound,
                             hasVideo = false
@@ -2216,41 +2214,29 @@ object MediaExtractor {
                     )
                 }
 
-                // Universal Cloud Extractor options (1080p, 720p, 480p, 360p, 240p, 120p + Audio)
-                val webQualities = listOf(
-                    Triple("1080", "1080p Full HD MP4 (Video + Audio)", 32_000_000L),
-                    Triple("720", "720p HD MP4 (Video + Audio)", 22_000_000L),
-                    Triple("480", "480p Standard MP4", 12_000_000L),
-                    Triple("360", "360p Fast MP4 (سريع)", 8_000_000L),
-                    Triple("240", "240p Low MP4 (توفير البيانات)", 5_000_000L),
-                    Triple("144", "120p Ultra Saver MP4 (أقل استهلاك)", 3_000_000L)
-                )
-                for ((qCode, qLabel, est) in webQualities) {
-                    val resTag = if (qCode == "144") "120p" else "${qCode}p"
+                val ogImg = cleanEscapedUrl(ogImageMatch?.groupValues?.get(1))
+                    ?.takeIf { it.startsWith("http", true) }
+                if (formats.isEmpty() && !ogImg.isNullOrBlank()) {
                     formats.add(
                         MediaFormatOption(
-                            formatId = "web_cloud_$resTag",
-                            mediaType = MediaType.VIDEO,
-                            label = qLabel,
-                            resolutionOrQuality = resTag,
-                            containerFormat = "mp4",
-                            estimatedSizeBytes = est,
-                            streamUrl = directStreamFound ?: "https://loader.to/ajax/download.php?format=$qCode&url=$encodedPageUrl"
+                            formatId = "web_direct_image",
+                            mediaType = MediaType.IMAGE,
+                            label = "Original Photo (JPG)",
+                            resolutionOrQuality = "Original Photo",
+                            containerFormat = "jpg",
+                            estimatedSizeBytes = 1_500_000L,
+                            streamUrl = ogImg,
+                            hasAudio = false,
+                            hasVideo = false
                         )
                     )
                 }
-                formats.add(
-                    MediaFormatOption(
-                        formatId = "web_cloud_mp3",
-                        mediaType = MediaType.AUDIO,
-                        label = "High Quality Audio (MP3 320kbps)",
-                        resolutionOrQuality = "320 kbps",
-                        containerFormat = "mp3",
-                        estimatedSizeBytes = 4_500_000L,
-                        streamUrl = directStreamFound ?: "https://loader.to/ajax/download.php?format=mp3&url=$encodedPageUrl",
-                        hasVideo = false
+
+                if (formats.isEmpty()) {
+                    return Result.failure(
+                        IllegalStateException("لم يتم العثور على رابط وسائط مباشر في هذه الصفحة. يمكنك فتحها في المتصفح المدمج.")
                     )
-                )
+                }
 
                 Result.success(
                     MediaMetadata(

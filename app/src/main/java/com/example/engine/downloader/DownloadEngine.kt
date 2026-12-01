@@ -234,6 +234,38 @@ class DownloadEngine(
                 return@withContext
             }
 
+            // If this is a video-frame extraction request (FRAME_EXTRACT||videoUrl), download video to temp & extract JPG frame
+            if (activeDownloadUrl.startsWith(MediaMuxerHelper.FRAME_EXTRACT_PREFIX)) {
+                val realVideoUrl = activeDownloadUrl.removePrefix(MediaMuxerHelper.FRAME_EXTRACT_PREFIX)
+                val tempVid = File(safeDownloadDir, "${safeTitle}_frame_${downloadId}.mp4")
+                try {
+                    downloadSingleTrackToFile(realVideoUrl, tempVid, currentItem.sourceUrl) { pct ->
+                        val scaled = (pct * 0.90).toInt().coerceIn(1, 90)
+                        downloadDao.update(currentItem.copy(progressPercent = scaled, status = DownloadStatus.DOWNLOADING))
+                    }
+                    val extracted = MediaMuxerHelper.extractVideoFrameToJpg(tempVid, targetFile)
+                    if (!extracted) throw IllegalStateException("تعذر استخراج إطار من الفيديو.")
+                    val uri = publishToMediaStore(targetFile, safeTitle, "jpg")
+                    downloadDao.update(
+                        currentItem.copy(
+                            downloadedBytes = targetFile.length(),
+                            totalBytes = targetFile.length(),
+                            progressPercent = 100,
+                            status = DownloadStatus.COMPLETED,
+                            downloadSpeed = "0 kB/s",
+                            eta = "00:00",
+                            localFilePath = targetFile.absolutePath,
+                            mediaStoreUri = uri?.toString(),
+                            completedAt = System.currentTimeMillis()
+                        )
+                    )
+                    notificationHelper.showCompletedNotification(downloadId, safeTitle, targetFile, mediaTypeIsAudio = false, mediaTypeIsImage = true)
+                    return@withContext
+                } finally {
+                    if (tempVid.exists()) tempVid.delete()
+                }
+            }
+
             // If this is a DASH muxed format (video||AUDIO_MUX||audio), download both tracks & mux locally
             if (activeDownloadUrl.contains(MediaMuxerHelper.MUX_SEPARATOR)) {
                 val parts = activeDownloadUrl.split(MediaMuxerHelper.MUX_SEPARATOR, limit = 2)
@@ -472,6 +504,20 @@ class DownloadEngine(
                 partFile.renameTo(targetFile)
             }
 
+            // If user requested M4A audio and the downloaded stream is an MP4 video container,
+            // extract the genuine audio track via MediaMuxer rather than leaving a video container renamed as .m4a
+            if (currentItem.mediaType == MediaType.AUDIO && currentItem.containerFormat.equals("m4a", true)) {
+                val tempAudioSrc = File(safeDownloadDir, "${safeTitle}_src_${downloadId}.tmp")
+                if (targetFile.renameTo(tempAudioSrc)) {
+                    val extracted = MediaMuxerHelper.extractAudioTrackToM4a(tempAudioSrc, targetFile)
+                    if (extracted) {
+                        tempAudioSrc.delete()
+                    } else {
+                        tempAudioSrc.renameTo(targetFile)
+                    }
+                }
+            }
+
             // Verify file integrity & playability before marking COMPLETED (skip for .torrent metadata files)
             if (!currentItem.containerFormat.equals("torrent", true) &&
                 !MediaMuxerHelper.verifyMediaFilePlayable(
@@ -581,92 +627,16 @@ class DownloadEngine(
             return maybeYt
         }
 
-        // 2. Try direct MediaExtractor resolution for Facebook, OK.ru, Instagram, etc.
+        // 2. Try direct MediaExtractor resolution for Facebook, OK.ru, Instagram, etc. (never call untrusted loader.to / affadaffa.com)
         if (item.sourceUrl.startsWith("http", true)) {
-            val freshMeta = com.example.engine.extractor.MediaExtractor.extract(item.sourceUrl).getOrNull()
-            val directFmt = freshMeta?.formats?.firstOrNull { !it.streamUrl.contains("loader.to", true) }
-            if (directFmt != null && directFmt.streamUrl.startsWith("http", true)) {
-                return directFmt.streamUrl
+            val freshMeta = MediaExtractor.extract(item.sourceUrl).getOrNull()
+            val directFmt = selectMatchingFormatUrl(freshMeta, item)
+            if (!directFmt.isNullOrBlank() && directFmt.startsWith("http", true)) {
+                return directFmt
             }
         }
 
-        val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-        val initReq = Request.Builder()
-            .url(item.downloadUrl)
-            .header("User-Agent", ua)
-            .header("Referer", "https://en.loader.to/")
-            .header("Origin", "https://en.loader.to")
-            .header("Accept", "application/json")
-            .build()
-
-        val initResp = httpClient.newCall(initReq).execute()
-        val initBody = initResp.body?.string() ?: ""
-        initResp.close()
-
-        if (!initResp.isSuccessful || !initBody.startsWith("{")) {
-            throw IllegalStateException("Failed to initialize cloud stream job (HTTP ${initResp.code})")
-        }
-
-        val initJson = org.json.JSONObject(initBody)
-        val jobId = initJson.optString("id")
-        val progressUrl = initJson.optString("progress_url").ifBlank {
-            if (jobId.isNotBlank()) "https://lto2.affadaffa.com/api/progress?id=$jobId" else ""
-        }
-
-        if (progressUrl.isBlank()) {
-            throw IllegalStateException("Cloud stream server did not return a valid job ID")
-        }
-
-        // Poll progress_url until download_url is ready (typically 2-5 seconds)
-        for (attempt in 1..25) {
-            kotlinx.coroutines.delay(1200L)
-
-            val pollProgress = (attempt * 2).coerceIn(2, 18)
-            downloadDao.update(
-                item.copy(
-                    progressPercent = pollProgress,
-                    status = DownloadStatus.DOWNLOADING,
-                    downloadSpeed = "Preparing...",
-                    eta = "00:0${(6 - (attempt / 2)).coerceAtLeast(1)}",
-                    localFilePath = localTargetPath
-                )
-            )
-
-            val pollReq = Request.Builder()
-                .url(progressUrl)
-                .header("User-Agent", ua)
-                .header("Accept", "application/json")
-                .build()
-
-            val pollResp = httpClient.newCall(pollReq).execute()
-            val pollBody = pollResp.body?.string() ?: ""
-            pollResp.close()
-
-            if (pollResp.isSuccessful && pollBody.startsWith("{")) {
-                val pollJson = org.json.JSONObject(pollBody)
-                val dlUrl = pollJson.optString("download_url")
-                val text = pollJson.optString("text")
-
-                if (dlUrl.startsWith("http", ignoreCase = true)) {
-                    return dlUrl
-                }
-
-                // Check alternative_download_urls if provided
-                val altUrls = pollJson.optJSONArray("alternative_download_urls")
-                if (altUrls != null && altUrls.length() > 0 && pollJson.optInt("progress", 0) >= 1000) {
-                    val firstAlt = altUrls.getJSONObject(0).optString("url")
-                    if (firstAlt.startsWith("http", ignoreCase = true)) {
-                        return firstAlt
-                    }
-                }
-
-                if (text.equals("Failed", ignoreCase = true) || pollJson.optString("message").contains("failed", ignoreCase = true)) {
-                    throw IllegalStateException("Cloud stream conversion failed for this format. Try another quality or use the built-in Browser.")
-                }
-            }
-        }
-
-        throw IllegalStateException("Timed out waiting for cloud stream preparation")
+        throw IllegalStateException("تعذر استخراج رابط التحميل المباشر من المصدر. يرجى إعادة التحليل أو الفتح في المتصفح المدمج.")
     }
 
     private fun selectMatchingFormatUrl(

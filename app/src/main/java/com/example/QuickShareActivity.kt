@@ -74,6 +74,7 @@ import com.example.data.model.MediaType
 import com.example.engine.downloader.DownloadEngine
 import com.example.engine.downloader.MediaMuxerHelper
 import com.example.engine.extractor.MediaExtractor
+import com.example.ui.components.UniversalMediaOptionsContent
 import com.example.ui.theme.MediaFlowTheme
 import com.example.util.BrowserSessionManager
 import com.example.util.FeatureFlags
@@ -140,6 +141,36 @@ class QuickShareActivity : ComponentActivity() {
                             ).show()
                             finish()
                         },
+                        onBatchDownload = { meta, formats ->
+                            for (format in formats) {
+                                val resolvedStreamUrl = if (!format.audioStreamUrl.isNullOrBlank()) {
+                                    "${format.streamUrl}${MediaMuxerHelper.MUX_SEPARATOR}${format.audioStreamUrl}"
+                                } else {
+                                    format.streamUrl
+                                }
+                                val item = MediaDownload(
+                                    title = "${meta.title.ifBlank { "Media" }}_${format.formatId}",
+                                    sourceUrl = meta.url,
+                                    downloadUrl = resolvedStreamUrl,
+                                    mediaType = format.mediaType,
+                                    quality = format.resolutionOrQuality,
+                                    containerFormat = format.containerFormat,
+                                    thumbnailUrl = meta.thumbnailUrl,
+                                    totalBytes = format.estimatedSizeBytes,
+                                    downloadedBytes = 0L,
+                                    progressPercent = 0,
+                                    status = DownloadStatus.QUEUED
+                                )
+                                val id = db.downloadDao().insert(item)
+                                downloadEngine.startDownload(id)
+                            }
+                            Toast.makeText(
+                                this@QuickShareActivity,
+                                getString(R.string.toast_download_started),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            finish()
+                        },
                         onOpenFullApp = { url ->
                             val launchIntent = Intent(this@QuickShareActivity, MainActivity::class.java).apply {
                                 action = Intent.ACTION_SEND
@@ -181,6 +212,7 @@ class QuickShareActivity : ComponentActivity() {
 private fun QuickShareSheetContent(
     sharedUrl: String,
     onStartDownload: suspend (MediaMetadata, MediaFormatOption) -> Unit,
+    onBatchDownload: suspend (MediaMetadata, List<MediaFormatOption>) -> Unit,
     onOpenFullApp: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -190,7 +222,6 @@ private fun QuickShareSheetContent(
     var isLoading by remember(sharedUrl) { mutableStateOf(true) }
     var errorMsg by remember(sharedUrl) { mutableStateOf<String?>(null) }
     var metadata by remember(sharedUrl) { mutableStateOf<MediaMetadata?>(null) }
-    var selectedFormat by remember(sharedUrl) { mutableStateOf<MediaFormatOption?>(null) }
 
     LaunchedEffect(sharedUrl) {
         isLoading = true
@@ -200,8 +231,6 @@ private fun QuickShareSheetContent(
         isLoading = false
         res.onSuccess { meta ->
             metadata = meta
-            selectedFormat = meta.formats.firstOrNull { it.mediaType == MediaType.VIDEO }
-                ?: meta.formats.firstOrNull()
         }.onFailure { err ->
             errorMsg = err.localizedMessage ?: "تعذر استخراج الوسائط من هذا الرابط"
         }
@@ -218,273 +247,58 @@ private fun QuickShareSheetContent(
             containerColor = MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
-                    .padding(bottom = 18.dp)
-            ) {
-                // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(
-                            onClick = { onOpenFullApp(sharedUrl) },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.nav_home),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp)
-                            )
-                        }
-                        IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Close", modifier = Modifier.size(16.dp))
+            when {
+                isLoading -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 28.dp, horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = stringResource(R.string.analyzing_media),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp)
+                        )
+                    }
+                }
+
+                errorMsg != null -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 18.dp, horizontal = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = errorMsg.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Button(onClick = { onOpenFullApp(sharedUrl) }) {
+                            Text(stringResource(R.string.btn_open_in_browser), style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
-
-                when {
-                    isLoading -> {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 28.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = stringResource(R.string.analyzing_media),
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                    }
-
-                    errorMsg != null -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = errorMsg.orEmpty(),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Button(onClick = { onOpenFullApp(sharedUrl) }) {
-                                Text(stringResource(R.string.btn_open_in_browser))
-                            }
-                        }
-                    }
-
-                    metadata != null -> {
-                        val meta = metadata!!
-                        // Preview row
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (!meta.thumbnailUrl.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = meta.thumbnailUrl,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(60.dp, 44.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = meta.title,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 11.5.sp,
-                                        lineHeight = 15.sp
-                                    ),
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = buildString {
-                                        append(meta.author)
-                                        if (meta.durationSeconds > 0) {
-                                            append(" • ")
-                                            append(FormatUtils.formatDuration(meta.durationSeconds))
-                                        }
-                                    },
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        HorizontalDivider()
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        val audioFormats = meta.formats.filter { it.mediaType == MediaType.AUDIO }
-                        val photoFormats = meta.formats.filter { it.mediaType == MediaType.IMAGE }
-                        val videoFormats = meta.formats.filter { it.mediaType == MediaType.VIDEO }
-
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 310.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            if (photoFormats.isNotEmpty()) {
-                                item {
-                                    Text(
-                                        text = stringResource(R.string.filter_image),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(vertical = 4.dp)
-                                    )
-                                }
-                                items(photoFormats) { fmt ->
-                                    QuickShareFormatRow(
-                                        format = fmt,
-                                        selected = selectedFormat?.formatId == fmt.formatId,
-                                        onSelect = { selectedFormat = fmt }
-                                    )
-                                }
-                            }
-                            if (audioFormats.isNotEmpty()) {
-                                item {
-                                    Text(
-                                        text = stringResource(R.string.type_audio),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(vertical = 4.dp)
-                                    )
-                                }
-                                items(audioFormats) { fmt ->
-                                    QuickShareFormatRow(
-                                        format = fmt,
-                                        selected = selectedFormat?.formatId == fmt.formatId,
-                                        onSelect = { selectedFormat = fmt }
-                                    )
-                                }
-                            }
-                            if (videoFormats.isNotEmpty()) {
-                                item {
-                                    Text(
-                                        text = stringResource(R.string.type_video),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
-                                    )
-                                }
-                                items(videoFormats) { fmt ->
-                                    QuickShareFormatRow(
-                                        format = fmt,
-                                        selected = selectedFormat?.formatId == fmt.formatId,
-                                        onSelect = { selectedFormat = fmt }
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Button(
-                            onClick = {
-                                val fmt = selectedFormat ?: return@Button
-                                scope.launch {
-                                    onStartDownload(meta, fmt)
-                                }
-                            },
-                            enabled = selectedFormat != null,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp)
-                        ) {
-                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.btn_start_download),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
+                metadata != null -> {
+                    val meta = metadata!!
+                    UniversalMediaOptionsContent(
+                        metadata = meta,
+                        onDownloadSingle = { fmt ->
+                            scope.launch { onStartDownload(meta, fmt) }
+                        },
+                        onDownloadBatchImages = { imgs ->
+                            scope.launch { onBatchDownload(meta, imgs) }
+                        },
+                        onOpenFullApp = { onOpenFullApp(sharedUrl) },
+                        onDismiss = onDismiss
+                    )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun QuickShareFormatRow(
-    format: MediaFormatOption,
-    selected: Boolean,
-    onSelect: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onSelect),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else Color.Transparent
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            RadioButton(
-                selected = selected,
-                onClick = onSelect,
-                modifier = Modifier.size(32.dp)
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Icon(
-                imageVector = when (format.mediaType) {
-                    MediaType.AUDIO -> Icons.Default.Audiotrack
-                    MediaType.IMAGE -> Icons.Default.Image
-                    MediaType.VIDEO -> Icons.Default.Videocam
-                },
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(15.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = format.label,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = FormatUtils.formatBytes(format.estimatedSizeBytes),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
-            )
         }
     }
 }
