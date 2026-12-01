@@ -5,6 +5,8 @@ import com.example.data.model.MediaMetadata
 import com.example.data.model.MediaType
 import com.example.engine.extractor.facebook.FacebookMediaExtractionEngine
 import com.example.engine.extractor.facebook.FacebookUrlResolver
+import com.example.engine.extractor.okru.OdnoklassnikiMediaExtractionEngine
+import com.example.engine.extractor.okru.OdnoklassnikiUrlResolver
 import com.example.util.FeatureFlags
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -132,11 +134,19 @@ object MediaExtractor {
                 }
             }
 
-            // 5. OK.ru
-            if (OK_RU_PATTERN.matcher(validUrl).find() || validUrl.contains("ok.ru", true) || validUrl.contains("odnoklassniki.ru", true)) {
-                val okResult = extractOkRu(validUrl)
-                if (okResult.isSuccess) {
-                    return@withContext okResult
+            // 5. OK.ru (Dedicated Odnoklassniki Engine behind Feature Flag)
+            if (OdnoklassnikiUrlResolver.isOkRuUrl(validUrl) ||
+                OK_RU_PATTERN.matcher(validUrl).find() ||
+                validUrl.contains("ok.ru", true) ||
+                validUrl.contains("odnoklassniki.ru", true)
+            ) {
+                if (FeatureFlags.isOkRuEngineEnabled()) {
+                    return@withContext OdnoklassnikiMediaExtractionEngine.extract(validUrl)
+                } else {
+                    val okResult = extractOkRu(validUrl)
+                    if (okResult.isSuccess) {
+                        return@withContext okResult
+                    }
                 }
             }
 

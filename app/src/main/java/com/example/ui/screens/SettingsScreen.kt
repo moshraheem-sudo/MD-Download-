@@ -78,6 +78,7 @@ fun SettingsScreen(
     val themeMode by viewModel.themeMode.collectAsState()
     val maxConcurrency by viewModel.maxConcurrency.collectAsState()
     val facebookEngineEnabled by viewModel.facebookEngineEnabled.collectAsState()
+    val okRuEngineEnabled by viewModel.okRuEngineEnabled.collectAsState()
     val storageInfo by viewModel.storageInfo.collectAsState()
 
     var showClearConfirmDialog by remember { mutableStateOf(false) }
@@ -322,6 +323,44 @@ fun SettingsScreen(
                         checked = facebookEngineEnabled,
                         onCheckedChange = { viewModel.setFacebookEngineEnabled(it) },
                         modifier = Modifier.testTag("facebook_engine_switch")
+                    )
+                }
+            }
+        }
+
+        // OK.ru Media Extraction Engine Feature Flag Card
+        item {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_okru_engine_card"),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.setting_okru_engine),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = stringResource(R.string.setting_okru_engine_desc),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = okRuEngineEnabled,
+                        onCheckedChange = { viewModel.setOkRuEngineEnabled(it) },
+                        modifier = Modifier.testTag("okru_engine_switch")
                     )
                 }
             }

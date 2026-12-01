@@ -99,6 +99,7 @@ fun HomeScreen(
     val selectedMediaType by viewModel.selectedMediaType.collectAsState()
     val customFileName by viewModel.customFileName.collectAsState()
     val detectedClipboardFbUrl by viewModel.detectedClipboardFacebookUrl.collectAsState()
+    val detectedClipboardOkRuUrl by viewModel.detectedClipboardOkRuUrl.collectAsState()
 
     LazyColumn(
         modifier = modifier
@@ -186,7 +187,8 @@ fun HomeScreen(
                     Triple("YouTube", "https://m.youtube.com", Color(0xFFFF2222)),
                     Triple("TikTok", "https://www.tiktok.com", Color(0xFF00F2FE)),
                     Triple("Instagram", "https://www.instagram.com", Color(0xFFE1306C)),
-                    Triple("Facebook", "https://m.facebook.com", Color(0xFF1877F2))
+                    Triple("Facebook", "https://m.facebook.com", Color(0xFF1877F2)),
+                    Triple("OK.ru", "https://ok.ru", Color(0xFFEE8208))
                 )
 
                 items(platforms) { (name, targetUrl, brandColor) ->
@@ -275,6 +277,74 @@ fun HomeScreen(
                         }
                         IconButton(
                             onClick = { viewModel.dismissDetectedClipboardFacebookUrl() },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Dismiss",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Auto-detected OK.ru URL from clipboard banner
+        if (!detectedClipboardOkRuUrl.isNullOrBlank()) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("clipboard_okru_banner"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = Color(0xFFEE8208).copy(alpha = 0.14f)
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFFEE8208).copy(alpha = 0.4f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.clipboard_okru_detected),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = detectedClipboardOkRuUrl.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                val target = detectedClipboardOkRuUrl.orEmpty()
+                                viewModel.dismissDetectedClipboardOkRuUrl()
+                                if (target.isNotBlank()) {
+                                    viewModel.setUrlInput(target)
+                                    viewModel.analyzeUrl(target)
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.btn_analyze_now),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        IconButton(
+                            onClick = { viewModel.dismissDetectedClipboardOkRuUrl() },
                             modifier = Modifier.size(32.dp)
                         ) {
                             Icon(

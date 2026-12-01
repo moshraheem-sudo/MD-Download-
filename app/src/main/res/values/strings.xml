@@ -124,7 +124,10 @@
     <string name="dialog_clear_confirm">Are you sure you want to clear your download history?</string>
     <string name="setting_facebook_engine">Facebook Media Extraction Engine</string>
     <string name="setting_facebook_engine_desc">Multi-strategy extractor for Reels, Watch, Share links &amp; HD/4K DASH</string>
+    <string name="setting_okru_engine">OK.ru Media Extraction Engine</string>
+    <string name="setting_okru_engine_desc">OdnoklassnikiIE multi-strategy extractor for MP4, WebM, HLS, DASH &amp; 4K</string>
     <string name="clipboard_fb_detected">Facebook link detected from clipboard</string>
+    <string name="clipboard_okru_detected">OK.ru link detected from clipboard</string>
     <string name="btn_analyze_now">Analyze Now</string>
     <string name="section_about">About IRQ Download</string>
     <string name="app_version">Version 2.4 (Build 2026)</string>

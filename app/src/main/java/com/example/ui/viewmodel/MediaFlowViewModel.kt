@@ -14,6 +14,7 @@ import com.example.engine.downloader.DownloadEngine
 import com.example.engine.downloader.MediaMuxerHelper
 import com.example.engine.extractor.MediaExtractor
 import com.example.engine.extractor.facebook.FacebookUrlResolver
+import com.example.engine.extractor.okru.OdnoklassnikiUrlResolver
 import com.example.util.FeatureFlags
 import com.example.util.StorageSpaceInfo
 import com.example.util.StorageUtils
@@ -105,15 +106,22 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
     private val _maxConcurrency = MutableStateFlow(3)
     val maxConcurrency: StateFlow<Int> = _maxConcurrency.asStateFlow()
 
-    // Feature Flag: Facebook Media Extraction Engine
+    // Feature Flag: Facebook & OK.ru Media Extraction Engines
     private val _facebookEngineEnabled = MutableStateFlow(
         FeatureFlags.isFacebookEngineEnabled(application)
     )
     val facebookEngineEnabled: StateFlow<Boolean> = _facebookEngineEnabled.asStateFlow()
 
-    // Clipboard Auto-Detection for Facebook Links
+    private val _okRuEngineEnabled = MutableStateFlow(
+        FeatureFlags.isOkRuEngineEnabled(application)
+    )
+    val okRuEngineEnabled: StateFlow<Boolean> = _okRuEngineEnabled.asStateFlow()
+
+    // Clipboard Auto-Detection for Facebook & OK.ru Links
     private val _detectedClipboardFacebookUrl = MutableStateFlow<String?>(null)
     val detectedClipboardFacebookUrl: StateFlow<String?> = _detectedClipboardFacebookUrl.asStateFlow()
+    private val _detectedClipboardOkRuUrl = MutableStateFlow<String?>(null)
+    val detectedClipboardOkRuUrl: StateFlow<String?> = _detectedClipboardOkRuUrl.asStateFlow()
     private var lastHandledClipboardUrl: String? = null
 
     // In-App Media Player
@@ -207,6 +215,11 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
         _facebookEngineEnabled.value = enabled
     }
 
+    fun setOkRuEngineEnabled(enabled: Boolean) {
+        FeatureFlags.setOkRuEngineEnabled(getApplication(), enabled)
+        _okRuEngineEnabled.value = enabled
+    }
+
     fun checkClipboardForFacebookUrl(context: android.content.Context) {
         runCatching {
             val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
@@ -215,14 +228,18 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
             if (clip.itemCount <= 0) return
             val rawText = clip.getItemAt(0).text?.toString() ?: return
             val extracted = MediaExtractor.sanitizeAndExtractUrl(rawText)
-            if (extracted.isNotBlank() &&
-                extracted != lastHandledClipboardUrl &&
-                FacebookUrlResolver.isFacebookUrl(extracted)
-            ) {
-                lastHandledClipboardUrl = extracted
-                _detectedClipboardFacebookUrl.value = extracted
-                if (_urlInput.value.isBlank()) {
-                    _urlInput.value = extracted
+            if (extracted.isNotBlank() && extracted != lastHandledClipboardUrl) {
+                when {
+                    FacebookUrlResolver.isFacebookUrl(extracted) -> {
+                        lastHandledClipboardUrl = extracted
+                        _detectedClipboardFacebookUrl.value = extracted
+                        if (_urlInput.value.isBlank()) _urlInput.value = extracted
+                    }
+                    OdnoklassnikiUrlResolver.isOkRuUrl(extracted) -> {
+                        lastHandledClipboardUrl = extracted
+                        _detectedClipboardOkRuUrl.value = extracted
+                        if (_urlInput.value.isBlank()) _urlInput.value = extracted
+                    }
                 }
             }
         }
@@ -230,6 +247,10 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun dismissDetectedClipboardFacebookUrl() {
         _detectedClipboardFacebookUrl.value = null
+    }
+
+    fun dismissDetectedClipboardOkRuUrl() {
+        _detectedClipboardOkRuUrl.value = null
     }
 
     fun refreshStorageInfo() {

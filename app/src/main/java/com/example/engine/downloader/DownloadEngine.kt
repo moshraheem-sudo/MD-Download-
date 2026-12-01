@@ -14,6 +14,7 @@ import com.example.data.model.MediaType
 import com.example.engine.extractor.MediaExtractor
 import com.example.engine.extractor.SaveTubeYouTubeEngine
 import com.example.engine.extractor.facebook.FacebookMediaExtractionEngine
+import com.example.engine.extractor.okru.OdnoklassnikiMediaExtractionEngine
 import com.example.util.FormatUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -192,11 +193,13 @@ class DownloadEngine(
                 downloadDao.update(currentItem)
             }
 
-            // Proactive expiration check for Facebook CDN URLs (oe= timestamp)
-            if (FacebookMediaExtractionEngine.isFbCdnUrlExpired(activeDownloadUrl) &&
+            // Proactive expiration check for Facebook & OK.ru CDN URLs
+            if ((FacebookMediaExtractionEngine.isFbCdnUrlExpired(activeDownloadUrl) ||
+                    OdnoklassnikiMediaExtractionEngine.isOkCdnUrlExpired(activeDownloadUrl)) &&
                 currentItem.sourceUrl.startsWith("http", true)
             ) {
                 FacebookMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
+                OdnoklassnikiMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
                 val freshMeta = MediaExtractor.extract(currentItem.sourceUrl).getOrNull()
                 val refreshed = selectMatchingFormatUrl(freshMeta, currentItem)
                 if (!refreshed.isNullOrBlank()) {
@@ -204,6 +207,20 @@ class DownloadEngine(
                     currentItem = currentItem.copy(downloadUrl = activeDownloadUrl)
                     downloadDao.update(currentItem)
                 }
+            }
+
+            // If this is an HLS playlist (.m3u8), download segments sequentially
+            if (activeDownloadUrl.substringBefore("?").endsWith(".m3u8", ignoreCase = true) ||
+                activeDownloadUrl.contains(".m3u8?", ignoreCase = true)
+            ) {
+                executeHlsDownload(
+                    downloadId = downloadId,
+                    currentItem = currentItem,
+                    playlistUrl = activeDownloadUrl,
+                    targetFile = targetFile,
+                    safeTitle = safeTitle
+                )
+                return@withContext
             }
 
             // If this is a DASH muxed format (video||AUDIO_MUX||audio), download both tracks & mux locally
@@ -304,8 +321,9 @@ class DownloadEngine(
                         preferredQuality = currentItem.quality
                     )
                 } else if (currentItem.sourceUrl.startsWith("http", true)) {
-                    // Invalidate Facebook cache & re-extract fresh stream for Facebook, OK.ru, Instagram, etc.
+                    // Invalidate Facebook & OK.ru caches & re-extract fresh stream
                     FacebookMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
+                    OdnoklassnikiMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
                     val freshMeta = MediaExtractor.extract(currentItem.sourceUrl).getOrNull()
                     refreshedUrl = selectMatchingFormatUrl(freshMeta, currentItem)
                 }
@@ -735,6 +753,132 @@ class DownloadEngine(
             }
         }
         resp.close()
+    }
+
+    private suspend fun executeHlsDownload(
+        downloadId: Long,
+        currentItem: MediaDownload,
+        playlistUrl: String,
+        targetFile: File,
+        safeTitle: String
+    ) {
+        val partFile = File("${targetFile.absolutePath}.hls.part")
+        try {
+            val playlistReq = Request.Builder()
+                .url(playlistUrl)
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+                .header("Referer", if (currentItem.sourceUrl.contains("ok.ru", true)) "https://ok.ru/" else currentItem.sourceUrl)
+                .build()
+            val playlistResp = httpClient.newCall(playlistReq).execute()
+            val playlistBody = if (playlistResp.isSuccessful) playlistResp.body?.string().orEmpty() else ""
+            playlistResp.close()
+            if (playlistBody.isBlank()) {
+                throw IllegalStateException("Empty HLS playlist")
+            }
+
+            // If master playlist, pick first variant stream
+            var mediaPlaylistUrl = playlistUrl
+            var mediaPlaylistBody = playlistBody
+            if (playlistBody.contains("#EXT-X-STREAM-INF", ignoreCase = true)) {
+                val variantLine = playlistBody.lines().firstOrNull { it.isNotBlank() && !it.startsWith("#") }?.trim()
+                if (!variantLine.isNullOrBlank()) {
+                    mediaPlaylistUrl = resolveHlsUrl(playlistUrl, variantLine)
+                    val varReq = playlistReq.newBuilder().url(mediaPlaylistUrl).build()
+                    val varResp = httpClient.newCall(varReq).execute()
+                    mediaPlaylistBody = if (varResp.isSuccessful) varResp.body?.string().orEmpty() else ""
+                    varResp.close()
+                }
+            }
+
+            val basePrefix = mediaPlaylistUrl
+            val segments = mediaPlaylistBody.lines()
+                .map { it.trim() }
+                .filter { it.isNotBlank() && !it.startsWith("#") }
+                .map { resolveHlsUrl(basePrefix, it) }
+
+            if (segments.isEmpty()) {
+                throw IllegalStateException("No media segments found in HLS playlist")
+            }
+
+            var totalBytes = 0L
+            FileOutputStream(partFile, false).use { out ->
+                segments.forEachIndexed { index, segUrl ->
+                    val segReq = playlistReq.newBuilder().url(segUrl).build()
+                    val segResp = httpClient.newCall(segReq).execute()
+                    if (!segResp.isSuccessful) {
+                        val code = segResp.code
+                        segResp.close()
+                        throw IllegalStateException("HLS segment HTTP $code")
+                    }
+                    segResp.body?.byteStream()?.use { inp ->
+                        val buf = ByteArray(32 * 1024)
+                        var r: Int
+                        while (inp.read(buf).also { r = it } != -1) {
+                            out.write(buf, 0, r)
+                            totalBytes += r
+                        }
+                    }
+                    segResp.close()
+
+                    val pct = (((index + 1) * 100) / segments.size).coerceIn(1, 99)
+                    downloadDao.update(
+                        currentItem.copy(
+                            downloadedBytes = totalBytes,
+                            totalBytes = totalBytes,
+                            progressPercent = pct,
+                            status = DownloadStatus.DOWNLOADING,
+                            downloadSpeed = "HLS ${index + 1}/${segments.size}",
+                            eta = "--:--",
+                            localFilePath = targetFile.absolutePath
+                        )
+                    )
+                    notificationHelper.showProgressNotification(downloadId, currentItem.title, pct, "HLS", "--:--")
+                }
+            }
+
+            if (targetFile.exists()) targetFile.delete()
+            partFile.renameTo(targetFile)
+
+            if (!MediaMuxerHelper.verifyMediaFilePlayable(targetFile, currentItem.mediaType == MediaType.AUDIO)) {
+                targetFile.delete()
+                throw IllegalStateException("Downloaded HLS file failed integrity check.")
+            }
+
+            val mediaStoreUri = publishToMediaStore(targetFile, safeTitle, currentItem.containerFormat)
+            downloadDao.update(
+                currentItem.copy(
+                    downloadedBytes = targetFile.length(),
+                    totalBytes = targetFile.length(),
+                    progressPercent = 100,
+                    status = DownloadStatus.COMPLETED,
+                    downloadSpeed = "0 kB/s",
+                    eta = "00:00",
+                    localFilePath = targetFile.absolutePath,
+                    mediaStoreUri = mediaStoreUri?.toString(),
+                    completedAt = System.currentTimeMillis()
+                )
+            )
+            notificationHelper.showCompletedNotification(
+                downloadId = downloadId,
+                title = safeTitle,
+                file = targetFile,
+                mediaTypeIsAudio = currentItem.mediaType == MediaType.AUDIO
+            )
+        } finally {
+            if (partFile.exists()) partFile.delete()
+            activeJobs.remove(downloadId)
+        }
+    }
+
+    private fun resolveHlsUrl(baseUrl: String, relativeOrAbsolute: String): String {
+        return when {
+            relativeOrAbsolute.startsWith("http", true) -> relativeOrAbsolute
+            relativeOrAbsolute.startsWith("/") -> {
+                val origin = Regex("""^(https?://[^/]+)""").find(baseUrl)?.groupValues?.getOrNull(1) ?: ""
+                "$origin$relativeOrAbsolute"
+            }
+            else -> "${baseUrl.substringBeforeLast("/")}/$relativeOrAbsolute"
+        }
     }
 
     private fun publishToMediaStore(sourceFile: File, title: String, ext: String): Uri? {
