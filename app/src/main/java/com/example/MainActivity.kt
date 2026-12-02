@@ -43,6 +43,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         currentActivity = java.lang.ref.WeakReference(this)
         com.example.util.BrowserSessionManager.init(applicationContext)
+        com.example.engine.torrent.TorrentSettingsManager.init(applicationContext)
+        if (com.example.util.FeatureFlags.isTorrentEngineEnabled(applicationContext)) {
+            com.example.engine.torrent.TorrentSessionEngine.restoreTorrentsOnStartup(applicationContext)
+        }
 
         // Ensure software rendering compatibility for Coil bitmaps, pre-create cache dirs,
         // and bypass Compose ViewLayer hiddenapi reflection on View.updateDisplayListIfDirty()
@@ -170,6 +174,20 @@ class MainActivity : ComponentActivity() {
                                 onDismiss = { viewModel.stopPlayingMedia() }
                             )
                         }
+
+                        if (incomingTorrentUri.value != null || incomingTorrentBytes.value != null) {
+                            val tVm: com.example.engine.torrent.TorrentViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+                            com.example.ui.components.TorrentWorkspaceDialog(
+                                torrentViewModel = tVm,
+                                initialUri = incomingTorrentUri.value,
+                                initialBytes = incomingTorrentBytes.value,
+                                onOpenMedia = { viewModel.playMedia(it) },
+                                onDismiss = {
+                                    incomingTorrentUri.value = null
+                                    incomingTorrentBytes.value = null
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -186,10 +204,34 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
     }
 
+    private val incomingTorrentUri = androidx.compose.runtime.mutableStateOf<String?>(null)
+    private val incomingTorrentBytes = androidx.compose.runtime.mutableStateOf<ByteArray?>(null)
+
     private fun handleIncomingIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+        if (intent == null) return
+        val dataUri = intent.data
+        if (intent.action == Intent.ACTION_VIEW && dataUri != null) {
+            val uriStr = dataUri.toString()
+            if (uriStr.startsWith("magnet:?", ignoreCase = true)) {
+                incomingTorrentUri.value = uriStr
+                return
+            }
+            if (uriStr.endsWith(".torrent", ignoreCase = true) || intent.type == "application/x-bittorrent") {
+                val bytes = runCatching { contentResolver.openInputStream(dataUri)?.use { it.readBytes() } }.getOrNull()
+                if (bytes != null && bytes.isNotEmpty()) {
+                    incomingTorrentBytes.value = bytes
+                    return
+                }
+            }
+        }
+        if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
             if (!sharedText.isNullOrBlank()) {
+                val magnetMatch = Regex("magnet:\\?[^\\s]+", RegexOption.IGNORE_CASE).find(sharedText)?.value
+                if (!magnetMatch.isNullOrBlank()) {
+                    incomingTorrentUri.value = magnetMatch
+                    return
+                }
                 val urlRegex = Regex("https?://[\\w\\d:#@%/;$()~_?\\+-=\\\\\\.&]+")
                 val match = urlRegex.find(sharedText)?.value ?: sharedText.trim()
                 viewModel.setUrlInput(match)

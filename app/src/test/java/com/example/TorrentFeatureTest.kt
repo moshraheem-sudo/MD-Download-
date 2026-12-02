@@ -1,0 +1,175 @@
+package com.example
+
+import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.database.AppDatabase
+import com.example.data.model.TorrentEntity
+import com.example.data.model.TorrentPreviewFile
+import com.example.data.model.TorrentPreviewInfo
+import com.example.data.model.TorrentState
+import com.example.data.repository.TorrentRepository
+import com.example.engine.torrent.TorrentSessionEngine
+import com.example.engine.torrent.TorrentSettingsManager
+import com.example.util.FeatureFlags
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.nio.charset.StandardCharsets
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class TorrentFeatureTest {
+
+    @Test
+    fun testRoomMigration1To2PreservesExistingDownloadsAndAddsTorrentTables() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val dbName = "test_migration_1_2.db"
+        ctx.deleteDatabase(dbName)
+
+        // 1. Create a v1 database with an existing download record
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(ctx)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(1) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(
+                            """
+                            CREATE TABLE IF NOT EXISTS `downloads` (
+                                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                                `title` TEXT NOT NULL,
+                                `sourceUrl` TEXT NOT NULL,
+                                `downloadUrl` TEXT NOT NULL,
+                                `mediaType` TEXT NOT NULL,
+                                `quality` TEXT NOT NULL,
+                                `containerFormat` TEXT NOT NULL,
+                                `thumbnailUrl` TEXT,
+                                `localFilePath` TEXT,
+                                `mediaStoreUri` TEXT,
+                                `totalBytes` INTEGER NOT NULL,
+                                `downloadedBytes` INTEGER NOT NULL,
+                                `progressPercent` INTEGER NOT NULL,
+                                `status` TEXT NOT NULL,
+                                `downloadSpeed` TEXT NOT NULL,
+                                `eta` TEXT NOT NULL,
+                                `errorMessage` TEXT,
+                                `createdAt` INTEGER NOT NULL,
+                                `completedAt` INTEGER
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL(
+                            """
+                            INSERT INTO downloads (title, sourceUrl, downloadUrl, mediaType, quality, containerFormat, totalBytes, downloadedBytes, progressPercent, status, downloadSpeed, eta, createdAt)
+                            VALUES ('Existing Video', 'https://example.com', 'https://example.com/v.mp4', 'VIDEO', '1080p', 'mp4', 1000, 1000, 100, 'COMPLETED', '0 kB/s', '00:00', 123456)
+                            """.trimIndent()
+                        )
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        helper.writableDatabase.close()
+
+        // 2. Open with Room v2 + MIGRATION_1_2
+        val roomDb = Room.databaseBuilder(ctx, AppDatabase::class.java, dbName)
+            .addMigrations(AppDatabase.MIGRATION_1_2)
+            .allowMainThreadQueries()
+            .build()
+
+        runBlocking {
+            val downloads = roomDb.downloadDao().getAllDownloads().first()
+            assertEquals(1, downloads.size)
+            assertEquals("Existing Video", downloads.first().title)
+
+            val repo = TorrentRepository(roomDb.torrentDao())
+            repo.upsertTorrent(
+                TorrentEntity(
+                    infoHash = "0123456789abcdef0123456789abcdef01234567",
+                    name = "Big Buck Bunny",
+                    sourceUri = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+                    saveDir = ctx.filesDir.absolutePath,
+                    state = TorrentState.QUEUED.name
+                )
+            )
+            assertTrue(repo.existsByHash("0123456789ABCDEF0123456789ABCDEF01234567"))
+        }
+        roomDb.close()
+        ctx.deleteDatabase(dbName)
+    }
+
+    @Test
+    fun testTorrentSettingsFeatureFlagAndMimeClassification() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        TorrentSettingsManager.init(ctx)
+        TorrentSettingsManager.update(ctx) {
+            it.copy(wifiOnly = true, maxDownloadRateKbps = 1024, maxConnections = 80, seedAfterComplete = false)
+        }
+        val s = TorrentSettingsManager.settings.value
+        assertTrue(s.wifiOnly)
+        assertEquals(1024, s.maxDownloadRateKbps)
+        assertEquals(80, s.maxConnections)
+        assertFalse(s.seedAfterComplete)
+
+        FeatureFlags.setTorrentEngineEnabled(ctx, false)
+        assertFalse(FeatureFlags.isTorrentEngineEnabled(ctx))
+        FeatureFlags.setTorrentEngineEnabled(ctx, true)
+        assertTrue(FeatureFlags.isTorrentEngineEnabled(ctx))
+
+        assertEquals("VIDEO", TorrentRepository.classifyMimeCategory("movie.mkv"))
+        assertEquals("AUDIO", TorrentRepository.classifyMimeCategory("track.flac"))
+        assertEquals("IMAGE", TorrentRepository.classifyMimeCategory("cover.jpg"))
+        assertEquals("OTHER", TorrentRepository.classifyMimeCategory("archive.iso"))
+    }
+
+    @Test
+    fun testLegalTorrentPreviewCorruptHandlingAndPathTraversalBlock() = runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+
+        // 1. Corrupted .torrent bytes must fail cleanly
+        val corruptRes = TorrentSessionEngine.fetchMetadataPreview(ctx, null, "not-a-torrent".toByteArray())
+        assertTrue(corruptRes.isFailure)
+
+        // 2. Valid bencoded .torrent bytes (legal sample)
+        val infoDict = "d6:lengthi1048576e4:name14:UbuntuDemo.iso12:piece lengthi262144e6:pieces20:12345678901234567890e"
+        val torrentBytes = "d8:announce27:https://tracker.ubuntu.com/4:info${infoDict}e"
+            .toByteArray(StandardCharsets.ISO_8859_1)
+
+        val previewRes = TorrentSessionEngine.fetchMetadataPreview(ctx, null, torrentBytes)
+        assertTrue("Expected valid torrent preview, got ${previewRes.exceptionOrNull()}", previewRes.isSuccess)
+        val info = previewRes.getOrNull()!!
+        assertEquals("UbuntuDemo.iso", info.name)
+        assertEquals(1048576L, info.totalBytes)
+        assertEquals(1, info.files.size)
+
+        // 3. Path traversal in torrent file path must be rejected by SecurityException
+        val maliciousPreview = TorrentPreviewInfo(
+            infoHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            name = "Malicious",
+            totalBytes = 100L,
+            sourceUri = "magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            trackers = emptyList(),
+            files = listOf(TorrentPreviewFile(0, "../../etc/passwd", 100L, true, "OTHER"))
+        )
+        val startRes = TorrentSessionEngine.startTorrent(
+            context = ctx,
+            preview = maliciousPreview,
+            saveDirPath = File(ctx.filesDir, "safe_torrents").absolutePath,
+            selectedFileIndices = setOf(0),
+            sequential = false
+        )
+        assertTrue(startRes.isFailure)
+        assertTrue(startRes.exceptionOrNull() is SecurityException)
+    }
+}

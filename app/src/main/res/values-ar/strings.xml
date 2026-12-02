@@ -173,4 +173,28 @@
     <string name="player_open_external">فتح عبر تطبيق خارجي</string>
     <string name="player_share_file">مشاركة الملف</string>
     <string name="player_close">إغلاق</string>
+    <!-- Torrent Engine & Manager -->
+    <string name="torrent_card_title">التورنت – Torrent</string>
+    <string name="torrent_card_subtitle">روابط Magnet وملفات .torrent واختيار الملفات والتحكم الكامل</string>
+    <string name="torrent_workspace_title">التورنت – Torrent</string>
+    <string name="torrent_tab_add">إضافة تورنت</string>
+    <string name="torrent_tab_manager">إدارة التنزيلات</string>
+    <string name="torrent_input_hint">رابط Magnet أو رابط ملف .torrent مباشر</string>
+    <string name="torrent_pick_file">اختيار ملف .torrent</string>
+    <string name="torrent_fetching_meta">جاري جلب بيانات التورنت...</string>
+    <string name="torrent_preview_btn">معاينة التورنت</string>
+    <string name="torrent_sequential">التنزيل المتسلسل (Sequential)</string>
+    <string name="torrent_select_files">اختر الملفات المطلوبة للتنزيل</string>
+    <string name="torrent_toggle_all">تحديد / إلغاء الكل</string>
+    <string name="torrent_empty_list">لا توجد مهام تورنت مضافة حالياً.</string>
+    <string name="section_torrent">إعدادات التورنت</string>
+    <string name="setting_torrent_engine">محرك التورنت (BitTorrent)</string>
+    <string name="setting_torrent_engine_desc">تفعيل تنزيل روابط Magnet وملفات .torrent</string>
+    <string name="setting_torrent_wifi_only">التحميل عبر Wi-Fi فقط</string>
+    <string name="setting_torrent_dht">تفعيل DHT</string>
+    <string name="setting_torrent_pex">تفعيل PEX</string>
+    <string name="setting_torrent_seed">استمرار المشاركة (Seeding) بعد الاكتمال</string>
+    <string name="setting_torrent_auto_resume">الاستئناف التلقائي عند فتح التطبيق</string>
+    <string name="setting_torrent_low_battery">التنزيل عند انخفاض البطارية</string>
+    <string name="setting_torrent_upload_notice">تنويه: بروتوكول التورنت قد يقوم برفع أجزاء من الملفات للأقران أثناء التنزيل.</string>
 </resources>

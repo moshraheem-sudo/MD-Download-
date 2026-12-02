@@ -72,7 +72,8 @@ import com.example.ui.viewmodel.MediaFlowViewModel
 @Composable
 fun SettingsScreen(
     viewModel: MediaFlowViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    torrentViewModel: com.example.engine.torrent.TorrentViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
 ) {
     val context = LocalContext.current
     val currentLang by viewModel.selectedLanguage.collectAsState()
@@ -82,6 +83,8 @@ fun SettingsScreen(
     val okRuEngineEnabled by viewModel.okRuEngineEnabled.collectAsState()
     val dailymotionEngineEnabled by viewModel.dailymotionEngineEnabled.collectAsState()
     val storageInfo by viewModel.storageInfo.collectAsState()
+    val torrentSettings by torrentViewModel.settings.collectAsState()
+    var torrentEngineEnabled by remember { mutableStateOf(com.example.util.FeatureFlags.isTorrentEngineEnabled(context)) }
 
     var showClearConfirmDialog by remember { mutableStateOf(false) }
 
@@ -423,6 +426,129 @@ fun SettingsScreen(
                             modifier = Modifier.scale(0.82f)
                         )
                     }
+                }
+            }
+        }
+
+        // Section: BitTorrent P2P Settings (Compact & Modular)
+        item {
+            SettingsSectionHeader(title = stringResource(R.string.section_torrent))
+        }
+
+        item {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_torrent_card"),
+                shape = RoundedCornerShape(10.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    CompactEngineSwitchRow(
+                        title = stringResource(R.string.setting_torrent_engine),
+                        subtitle = stringResource(R.string.setting_torrent_engine_desc),
+                        checked = torrentEngineEnabled,
+                        onCheckedChange = { enabled ->
+                            torrentEngineEnabled = enabled
+                            com.example.util.FeatureFlags.setTorrentEngineEnabled(context, enabled)
+                        },
+                        rowTag = "torrent_engine_row",
+                        switchTag = "torrent_engine_switch"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                    CompactEngineSwitchRow(
+                        title = stringResource(R.string.setting_torrent_wifi_only),
+                        subtitle = "منع استهلاك بيانات الهاتف",
+                        checked = torrentSettings.wifiOnly,
+                        onCheckedChange = { v -> torrentViewModel.updateSettings { it.copy(wifiOnly = v) } },
+                        rowTag = "torrent_wifi_row",
+                        switchTag = "torrent_wifi_switch"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                    CompactEngineSwitchRow(
+                        title = stringResource(R.string.setting_torrent_dht),
+                        subtitle = "اكتشاف الأقران بدون متتبع",
+                        checked = torrentSettings.dhtEnabled,
+                        onCheckedChange = { v -> torrentViewModel.updateSettings { it.copy(dhtEnabled = v) } },
+                        rowTag = "torrent_dht_row",
+                        switchTag = "torrent_dht_switch"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                    CompactEngineSwitchRow(
+                        title = stringResource(R.string.setting_torrent_pex),
+                        subtitle = "تبادل الأقران Peer Exchange",
+                        checked = torrentSettings.pexEnabled,
+                        onCheckedChange = { v -> torrentViewModel.updateSettings { it.copy(pexEnabled = v) } },
+                        rowTag = "torrent_pex_row",
+                        switchTag = "torrent_pex_switch"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                    CompactEngineSwitchRow(
+                        title = stringResource(R.string.setting_torrent_seed),
+                        subtitle = "إيقاف الرفع تلقائياً عند 100% إذا كان معطلاً",
+                        checked = torrentSettings.seedAfterComplete,
+                        onCheckedChange = { v -> torrentViewModel.updateSettings { it.copy(seedAfterComplete = v) } },
+                        rowTag = "torrent_seed_row",
+                        switchTag = "torrent_seed_switch"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                    CompactEngineSwitchRow(
+                        title = stringResource(R.string.setting_torrent_auto_resume),
+                        subtitle = "استئناف التورنتات النشطة تلقائياً",
+                        checked = torrentSettings.autoResumeOnStart,
+                        onCheckedChange = { v -> torrentViewModel.updateSettings { it.copy(autoResumeOnStart = v) } },
+                        rowTag = "torrent_autoresume_row",
+                        switchTag = "torrent_autoresume_switch"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                    CompactEngineSwitchRow(
+                        title = stringResource(R.string.setting_torrent_low_battery),
+                        subtitle = "السماح بالتحميل عند بطارية <= 15%",
+                        checked = torrentSettings.downloadOnLowBattery,
+                        onCheckedChange = { v -> torrentViewModel.updateSettings { it.copy(downloadOnLowBattery = v) } },
+                        rowTag = "torrent_battery_row",
+                        switchTag = "torrent_battery_switch"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                    // Speed limits & concurrency compact info + steppers
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val dlLabel = if (torrentSettings.maxDownloadRateKbps == 0) "غير محدود" else "${torrentSettings.maxDownloadRateKbps} KB/s"
+                        val ulLabel = if (torrentSettings.maxUploadRateKbps == 0) "غير محدود" else "${torrentSettings.maxUploadRateKbps} KB/s"
+                        Text(
+                            text = "الحد: ↓ $dlLabel | ↑ $ulLabel | مهام: ${torrentSettings.maxActiveDownloads}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = {
+                                val nextDl = when (torrentSettings.maxDownloadRateKbps) {
+                                    0 -> 2048
+                                    2048 -> 1024
+                                    1024 -> 512
+                                    else -> 0
+                                }
+                                torrentViewModel.updateSettings { it.copy(maxDownloadRateKbps = nextDl) }
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text("تغيير السرعة", fontSize = 10.5.sp)
+                        }
+                    }
+
+                    Text(
+                        text = stringResource(R.string.setting_torrent_upload_notice),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
         }

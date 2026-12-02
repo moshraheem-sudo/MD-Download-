@@ -98,9 +98,19 @@ import com.example.util.StorageUtils
 @Composable
 fun HomeScreen(
     viewModel: MediaFlowViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    torrentViewModel: com.example.engine.torrent.TorrentViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
 ) {
     val context = LocalContext.current
+    var showTorrentWorkspace by remember { mutableStateOf(false) }
+    val torrentList by torrentViewModel.allTorrents.collectAsState()
+    val activeTorrentsCount = remember(torrentList) {
+        torrentList.count {
+            it.state == com.example.data.model.TorrentState.DOWNLOADING.name ||
+                it.state == com.example.data.model.TorrentState.FETCHING_METADATA.name ||
+                it.state == com.example.data.model.TorrentState.SEEDING.name
+        }
+    }
     val urlInput by viewModel.urlInput.collectAsState()
     val isAnalyzing by viewModel.isAnalyzing.collectAsState()
     val analysisError by viewModel.analysisError.collectAsState()
@@ -314,6 +324,81 @@ fun HomeScreen(
                                         )
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Dedicated «التورنت – Torrent» Card (Modular BitTorrent P2P + Magnet + .torrent Workspace)
+        if (com.example.util.FeatureFlags.isTorrentEngineEnabled()) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_torrent_card")
+                        .clickable { showTorrentWorkspace = true },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = Color(0xFF10B981).copy(alpha = 0.14f)
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(Color(0xFF10B981).copy(alpha = 0.22f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.FolderZip,
+                                    contentDescription = null,
+                                    tint = Color(0xFF10B981),
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = stringResource(R.string.torrent_card_title),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.5.sp),
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = stringResource(R.string.torrent_card_subtitle),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        if (activeTorrentsCount > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFF10B981)
+                            ) {
+                                Text(
+                                    text = "$activeTorrentsCount",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
                             }
                         }
                     }
@@ -890,6 +975,14 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (showTorrentWorkspace) {
+        com.example.ui.components.TorrentWorkspaceDialog(
+            torrentViewModel = torrentViewModel,
+            onOpenMedia = { viewModel.playMedia(it) },
+            onDismiss = { showTorrentWorkspace = false }
+        )
     }
 }
 

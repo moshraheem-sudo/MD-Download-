@@ -176,4 +176,28 @@
     <string name="player_open_external">Open Externally</string>
     <string name="player_share_file">Share Media</string>
     <string name="player_close">Close</string>
+    <!-- Torrent Engine & Manager -->
+    <string name="torrent_card_title">Torrent – التورنت</string>
+    <string name="torrent_card_subtitle">Magnet links, .torrent files, P2P &amp; selective download</string>
+    <string name="torrent_workspace_title">Torrent Manager – التورنت</string>
+    <string name="torrent_tab_add">Add Torrent</string>
+    <string name="torrent_tab_manager">Manager</string>
+    <string name="torrent_input_hint">Magnet link or direct .torrent URL</string>
+    <string name="torrent_pick_file">Choose .torrent</string>
+    <string name="torrent_fetching_meta">Fetching metadata...</string>
+    <string name="torrent_preview_btn">Preview Torrent</string>
+    <string name="torrent_sequential">Sequential Download</string>
+    <string name="torrent_select_files">Select files to download</string>
+    <string name="torrent_toggle_all">Toggle All</string>
+    <string name="torrent_empty_list">No torrents added yet.</string>
+    <string name="section_torrent">Torrent Settings</string>
+    <string name="setting_torrent_engine">BitTorrent P2P Engine</string>
+    <string name="setting_torrent_engine_desc">Enable Magnet &amp; .torrent downloading</string>
+    <string name="setting_torrent_wifi_only">Wi-Fi Only</string>
+    <string name="setting_torrent_dht">Enable DHT</string>
+    <string name="setting_torrent_pex">Enable PEX</string>
+    <string name="setting_torrent_seed">Seed After Completion</string>
+    <string name="setting_torrent_auto_resume">Auto-Resume on App Open</string>
+    <string name="setting_torrent_low_battery">Download on Low Battery</string>
+    <string name="setting_torrent_upload_notice">Note: The BitTorrent protocol may upload downloaded pieces to peers while downloading.</string>
 </resources>
