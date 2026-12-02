@@ -390,6 +390,13 @@ object TorrentSessionEngine {
         }
 
         launchTorrentHandle(ctx, entity, repo.getFilesSync(normalizedHash))
+        DownloadNotificationHelper(ctx).showProgressNotification(
+            downloadId = normalizedHash.hashCode().toLong(),
+            title = entity.name,
+            progress = 0,
+            speed = "0 KB/s",
+            eta = "--:--"
+        )
         Result.success(entity)
     }
 

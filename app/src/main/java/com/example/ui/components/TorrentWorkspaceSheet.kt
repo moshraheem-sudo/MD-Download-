@@ -225,7 +225,11 @@ fun TorrentWorkspaceDialog(
 
                 if (activeTab == 0) {
                     // Add & Preview Torrent
-                    Column(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
                         LazyColumn(
                             modifier = Modifier
                                 .weight(1f)
@@ -442,32 +446,50 @@ fun TorrentWorkspaceDialog(
                         }
 
                         previewInfo?.let { info ->
+                            val selectedCount = if (info.files.isEmpty()) 1 else info.files.count { selectedFiles[it.fileIndex] != false }
+                            val selectedBytes = if (info.files.isEmpty()) info.totalBytes else info.files.filter { selectedFiles[it.fileIndex] != false }.sumOf { it.sizeBytes }
                             Surface(
                                 tonalElevation = 4.dp,
                                 shadowElevation = 8.dp,
                                 color = MaterialTheme.colorScheme.surface,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Button(
-                                    onClick = {
-                                        val selSet = if (info.files.isEmpty()) null else selectedFiles.filterValues { it }.keys
-                                        torrentViewModel.startTorrent(
-                                            preview = info,
-                                            saveDirPath = savePath,
-                                            selectedFileIndices = selSet,
-                                            sequential = sequentialMode,
-                                            onStarted = { activeTab = 1 }
-                                        )
-                                    },
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                                        .height(46.dp),
-                                    shape = RoundedCornerShape(12.dp)
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(stringResource(R.string.btn_start_download), fontWeight = FontWeight.Bold)
+                                    if (info.files.isNotEmpty()) {
+                                        Text(
+                                            text = "المحدد: ${FormatUtils.formatBytes(selectedBytes)} من ${FormatUtils.formatBytes(info.totalBytes)} ($selectedCount/${info.files.size})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Button(
+                                        onClick = {
+                                            val selSet = if (info.files.isEmpty()) null else selectedFiles.filterValues { it }.keys
+                                            torrentViewModel.startTorrent(
+                                                preview = info,
+                                                saveDirPath = savePath,
+                                                selectedFileIndices = selSet,
+                                                sequential = sequentialMode,
+                                                onStarted = { activeTab = 1 }
+                                            )
+                                        },
+                                        enabled = info.files.isEmpty() || selectedCount > 0,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(46.dp),
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(stringResource(R.string.btn_start_download), fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         }
@@ -584,29 +606,48 @@ private fun TorrentManagerCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                val stateLabel = when (item.state) {
+                    TorrentState.DOWNLOADING.name -> "جاري التنزيل"
+                    TorrentState.FETCHING_METADATA.name -> "جلب البيانات"
+                    TorrentState.PAUSED.name -> "متوقف مؤقتاً"
+                    TorrentState.COMPLETED.name -> "مكتمل"
+                    TorrentState.SEEDING.name -> "مكتمل (مشاركة)"
+                    TorrentState.QUEUED.name -> "في الانتظار"
+                    TorrentState.FAILED.name -> "فشل"
+                    TorrentState.CANCELLED.name -> "ملغي"
+                    else -> item.state
+                }
                 Surface(
                     shape = RoundedCornerShape(6.dp),
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
                 ) {
                     Text(
-                        text = item.state,
+                        text = stateLabel,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
             }
 
-            LinearProgressIndicator(
-                progress = { (item.progressPercent / 100f).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().height(6.dp)
-            )
+            val isActiveConnecting = item.progressPercent == 0 &&
+                (item.state == TorrentState.DOWNLOADING.name || item.state == TorrentState.FETCHING_METADATA.name)
+            if (isActiveConnecting) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(6.dp)
+                )
+            } else {
+                LinearProgressIndicator(
+                    progress = { (item.progressPercent / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(6.dp)
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "${item.progressPercent}% • ${FormatUtils.formatBytes(item.downloadedBytes)} / ${FormatUtils.formatBytes(item.totalBytes)}",
+                    text = "${item.progressPercent}% من الكل • ${FormatUtils.formatBytes(item.downloadedBytes)} / ${FormatUtils.formatBytes(item.totalBytes)}",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
