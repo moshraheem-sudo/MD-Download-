@@ -8,6 +8,7 @@ import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,15 +16,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -37,6 +38,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
@@ -181,14 +184,12 @@ fun TorrentWorkspaceDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .systemBarsPadding()
-                .navigationBarsPadding()
-                .imePadding()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
                 .testTag("torrent_workspace_dialog"),
             color = MaterialTheme.colorScheme.background
         ) {
@@ -235,7 +236,7 @@ fun TorrentWorkspaceDialog(
                                 .weight(1f)
                                 .fillMaxWidth()
                                 .padding(horizontal = 14.dp),
-                            contentPadding = PaddingValues(vertical = 12.dp),
+                            contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             item {
@@ -373,68 +374,104 @@ fun TorrentWorkspaceDialog(
 
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text(stringResource(R.string.torrent_sequential), style = MaterialTheme.typography.bodySmall)
+                                            Text(
+                                                text = stringResource(R.string.torrent_sequential),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                modifier = Modifier.weight(1f),
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                             Switch(checked = sequentialMode, onCheckedChange = { sequentialMode = it })
                                         }
 
                                         if (info.files.isNotEmpty()) {
+                                            var filesExpanded by remember(info.infoHash) { mutableStateOf(false) }
+                                            val selCountInCard = info.files.count { selectedFiles[it.fileIndex] != false }
                                             HorizontalDivider()
                                             Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable { filesExpanded = !filesExpanded }
+                                                    .padding(vertical = 6.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Text(stringResource(R.string.torrent_select_files), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                                                TextButton(
-                                                    onClick = {
-                                                        val allSelected = selectedFiles.values.all { it }
-                                                        info.files.forEach { selectedFiles[it.fileIndex] = !allSelected }
-                                                    }
-                                                ) {
-                                                    Text(stringResource(R.string.torrent_toggle_all), fontSize = 11.5.sp)
-                                                }
+                                                Text(
+                                                    text = "${stringResource(R.string.torrent_select_files)} ($selCountInCard/${info.files.size})",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.weight(1f),
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Icon(
+                                                    imageVector = if (filesExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
                                             }
-                                            info.files.forEach { file ->
-                                                val checked = selectedFiles[file.fileIndex] != false
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clickable { selectedFiles[file.fileIndex] = !checked }
-                                                        .padding(vertical = 2.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Checkbox(
-                                                        checked = checked,
-                                                        onCheckedChange = { selectedFiles[file.fileIndex] = it },
-                                                        modifier = Modifier.size(30.dp)
-                                                    )
-                                                    Icon(
-                                                        imageVector = when (file.mimeCategory) {
-                                                            "VIDEO" -> Icons.Default.Videocam
-                                                            "AUDIO" -> Icons.Default.Audiotrack
-                                                            "IMAGE" -> Icons.Default.Image
-                                                            else -> Icons.AutoMirrored.Filled.InsertDriveFile
-                                                        },
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(16.dp),
-                                                        tint = MaterialTheme.colorScheme.primary
-                                                    )
-                                                    Spacer(modifier = Modifier.width(6.dp))
-                                                    Text(
-                                                        text = file.relativePath,
-                                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                    Text(
-                                                        text = FormatUtils.formatBytes(file.sizeBytes),
-                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
+                                            AnimatedVisibility(visible = filesExpanded) {
+                                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.End
+                                                    ) {
+                                                        TextButton(
+                                                            onClick = {
+                                                                val allSelected = selectedFiles.values.all { it }
+                                                                info.files.forEach { selectedFiles[it.fileIndex] = !allSelected }
+                                                            },
+                                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                                        ) {
+                                                            Text(stringResource(R.string.torrent_toggle_all), fontSize = 11.5.sp, maxLines = 1)
+                                                        }
+                                                    }
+                                                    info.files.forEach { file ->
+                                                        val checked = selectedFiles[file.fileIndex] != false
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .clickable { selectedFiles[file.fileIndex] = !checked }
+                                                                .padding(vertical = 3.dp),
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Checkbox(
+                                                                checked = checked,
+                                                                onCheckedChange = { selectedFiles[file.fileIndex] = it },
+                                                                modifier = Modifier.size(30.dp)
+                                                            )
+                                                            Spacer(modifier = Modifier.width(4.dp))
+                                                            Icon(
+                                                                imageVector = when (file.mimeCategory) {
+                                                                    "VIDEO" -> Icons.Default.Videocam
+                                                                    "AUDIO" -> Icons.Default.Audiotrack
+                                                                    "IMAGE" -> Icons.Default.Image
+                                                                    else -> Icons.AutoMirrored.Filled.InsertDriveFile
+                                                                },
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(16.dp),
+                                                                tint = MaterialTheme.colorScheme.primary
+                                                            )
+                                                            Spacer(modifier = Modifier.width(6.dp))
+                                                            Text(
+                                                                text = file.relativePath,
+                                                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                            Spacer(modifier = Modifier.width(8.dp))
+                                                            Text(
+                                                                text = FormatUtils.formatBytes(file.sizeBytes),
+                                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                maxLines = 1
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
