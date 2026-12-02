@@ -117,6 +117,8 @@ object TorrentSessionEngine {
             setBoolean(settings_pack.bool_types.enable_lsd.swigValue(), true)
             setBoolean(settings_pack.bool_types.enable_upnp.swigValue(), true)
             setBoolean(settings_pack.bool_types.enable_natpmp.swigValue(), true)
+            setBoolean(settings_pack.bool_types.announce_to_all_trackers.swigValue(), true)
+            setBoolean(settings_pack.bool_types.announce_to_all_tiers.swigValue(), true)
             setInteger(
                 settings_pack.int_types.download_rate_limit.swigValue(),
                 if (s.maxDownloadRateKbps > 0) s.maxDownloadRateKbps * 1024 else 0
@@ -125,8 +127,11 @@ object TorrentSessionEngine {
                 settings_pack.int_types.upload_rate_limit.swigValue(),
                 if (s.maxUploadRateKbps > 0) s.maxUploadRateKbps * 1024 else 0
             )
-            setInteger(settings_pack.int_types.connections_limit.swigValue(), s.maxConnections)
-            setInteger(settings_pack.int_types.active_downloads.swigValue(), s.maxActiveDownloads)
+            setInteger(settings_pack.int_types.connections_limit.swigValue(), s.maxConnections.coerceAtLeast(100))
+            setInteger(settings_pack.int_types.active_downloads.swigValue(), s.maxActiveDownloads.coerceAtLeast(3))
+            setInteger(settings_pack.int_types.active_limit.swigValue(), (s.maxActiveDownloads * 4).coerceAtLeast(12))
+            setInteger(settings_pack.int_types.active_seeds.swigValue(), 5)
+            setString(settings_pack.string_types.listen_interfaces.swigValue(), "0.0.0.0:6881,[::]:6881,0.0.0.0:0")
             setString(settings_pack.string_types.user_agent.swigValue(), "IRQDownload/2.4")
             if (s.dhtEnabled) {
                 setString(
@@ -422,6 +427,11 @@ object TorrentSessionEngine {
         val resumeFile = entity.resumeDataPath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0L }
 
         runCatching {
+            val baseFlags = if (entity.sequentialDownload) {
+                TorrentFlags.AUTO_MANAGED.or_(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+            } else {
+                TorrentFlags.AUTO_MANAGED
+            }
             if (torrentFile != null) {
                 val ti = TorrentInfo(torrentFile)
                 val priorities = if (files.isNotEmpty()) {
@@ -432,11 +442,27 @@ object TorrentSessionEngine {
                 } else {
                     Array(ti.numFiles()) { Priority.DEFAULT }
                 }
-                val flags = if (entity.sequentialDownload) TorrentFlags.SEQUENTIAL_DOWNLOAD else org.libtorrent4j.swig.torrent_flags_t()
-                sm.download(ti, saveDir, resumeFile, priorities, null, flags)
+                sm.download(ti, saveDir, resumeFile, priorities, null, baseFlags)
             } else {
-                val flags = if (entity.sequentialDownload) TorrentFlags.SEQUENTIAL_DOWNLOAD else org.libtorrent4j.swig.torrent_flags_t()
-                sm.download(entity.sourceUri, saveDir, flags)
+                sm.download(entity.sourceUri, saveDir, baseFlags)
+            }
+            findHandle(entity.infoHash)?.let { th: TorrentHandle ->
+                runCatching {
+                    th.setFlags(baseFlags)
+                    th.resume()
+                    // Add fallback public trackers if torrent has none, then announce immediately
+                    if (th.trackers().isEmpty()) {
+                        listOf(
+                            "udp://tracker.opentrackr.org:1337/announce",
+                            "udp://open.stealth.si:80/announce",
+                            "udp://tracker.torrent.eu.org:451/announce",
+                            "https://tracker.tamersunion.org:443/announce"
+                        ).forEachIndexed { idx, url ->
+                            th.addTracker(org.libtorrent4j.AnnounceEntry(url).apply { tier(idx.toShort()) })
+                        }
+                    }
+                    th.forceReannounce()
+                }
             }
             DownloadForegroundService.start(context, 1)
         }.onFailure { err ->

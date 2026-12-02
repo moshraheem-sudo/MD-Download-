@@ -190,9 +190,9 @@ fun HomeScreen(
             }
         }
 
-        // Supported Platforms Collapsible Card (all supported sites, collapsed by default to keep UI clean)
+        // Supported Platforms Collapsible Grid Card (all supported sites visible in a full grid, collapsible)
         item {
-            var platformsExpanded by remember { mutableStateOf(false) }
+            var platformsExpanded by remember { mutableStateOf(true) }
             val allPlatforms = remember {
                 listOf(
                     Triple("YouTube", "https://m.youtube.com", Color(0xFFFF2222)),
