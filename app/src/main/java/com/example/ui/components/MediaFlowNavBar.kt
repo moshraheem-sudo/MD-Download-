@@ -5,10 +5,12 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Settings
@@ -33,6 +35,7 @@ import com.example.ui.viewmodel.AppNavScreen
 fun MediaFlowNavBar(
     currentScreen: AppNavScreen,
     activeDownloadsCount: Int,
+    activeTorrentsCount: Int = 0,
     onNavigate: (AppNavScreen) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -81,6 +84,45 @@ fun MediaFlowNavBar(
                 )
             },
             modifier = Modifier.testTag("nav_item_browser")
+        )
+
+        // Torrent
+        NavigationBarItem(
+            selected = currentScreen == AppNavScreen.TORRENT,
+            onClick = { onNavigate(AppNavScreen.TORRENT) },
+            icon = {
+                if (activeTorrentsCount > 0) {
+                    BadgedBox(
+                        badge = {
+                            Badge(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ) {
+                                Text(activeTorrentsCount.toString(), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = if (currentScreen == AppNavScreen.TORRENT) Icons.Filled.FolderZip else Icons.Outlined.FolderZip,
+                            contentDescription = stringResource(R.string.nav_torrent)
+                        )
+                    }
+                } else {
+                    Icon(
+                        imageVector = if (currentScreen == AppNavScreen.TORRENT) Icons.Filled.FolderZip else Icons.Outlined.FolderZip,
+                        contentDescription = stringResource(R.string.nav_torrent)
+                    )
+                }
+            },
+            label = {
+                Text(
+                    text = stringResource(R.string.nav_torrent),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            modifier = Modifier.testTag("nav_item_torrent")
         )
 
         // Downloads

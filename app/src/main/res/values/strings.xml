@@ -7,6 +7,7 @@
     <!-- Navigation -->
     <string name="nav_home">Home</string>
     <string name="nav_browser">Browser</string>
+    <string name="nav_torrent">Torrent</string>
     <string name="nav_analyze">Analyze</string>
     <string name="nav_downloads">Downloads</string>
     <string name="nav_library">Library</string>

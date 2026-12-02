@@ -7,6 +7,7 @@
     <!-- Navigation -->
     <string name="nav_home">الرئيسية</string>
     <string name="nav_browser">المتصفح</string>
+    <string name="nav_torrent">التورنت</string>
     <string name="nav_analyze">التحليل</string>
     <string name="nav_downloads">التنزيلات</string>
     <string name="nav_library">المكتبة</string>

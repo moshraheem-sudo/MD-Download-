@@ -16,13 +16,28 @@ class DownloadActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
         val downloadId = intent.getLongExtra(EXTRA_DOWNLOAD_ID, -1L)
-        if (downloadId <= 0L) return
+        if (downloadId == -1L) return
 
         val pendingResult = goAsync()
         val appCtx = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val dao = AppDatabase.getInstance(appCtx).downloadDao()
+                val db = AppDatabase.getInstance(appCtx)
+                val torrentRepo = com.example.data.repository.TorrentRepository(db.torrentDao())
+                val matchingTorrent = torrentRepo.getAllSync().firstOrNull {
+                    it.infoHash.hashCode().toLong() == downloadId
+                }
+                if (matchingTorrent != null) {
+                    when (action) {
+                        ACTION_NOTIFICATION_PAUSE -> com.example.engine.torrent.TorrentSessionEngine.pause(appCtx, matchingTorrent.infoHash)
+                        ACTION_NOTIFICATION_RESUME -> com.example.engine.torrent.TorrentSessionEngine.resume(appCtx, matchingTorrent.infoHash)
+                        ACTION_NOTIFICATION_CANCEL -> com.example.engine.torrent.TorrentSessionEngine.cancel(appCtx, matchingTorrent.infoHash, false)
+                    }
+                    return@launch
+                }
+
+                if (downloadId <= 0L) return@launch
+                val dao = db.downloadDao()
                 val engine = DownloadEngine(appCtx, dao)
                 when (action) {
                     ACTION_NOTIFICATION_PAUSE -> engine.pauseDownload(downloadId)

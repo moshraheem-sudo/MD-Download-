@@ -338,6 +338,21 @@ object TorrentSessionEngine {
             }
         }
 
+        // Storage space check
+        val requiredBytes = if (preview.files.isEmpty()) {
+            preview.totalBytes
+        } else {
+            preview.files.filter { selectedFileIndices == null || selectedFileIndices.contains(it.fileIndex) }.sumOf { it.sizeBytes }
+        }
+        val availableBytes = getAvailableStorageBytes(targetSaveDir.absolutePath)
+        if (requiredBytes > 0L && availableBytes in 1L until requiredBytes) {
+            return@withContext Result.failure(
+                IllegalStateException(
+                    "مساحة التخزين غير كافية: المطلوب ${com.example.util.FormatUtils.formatBytes(requiredBytes)} والمتوفر ${com.example.util.FormatUtils.formatBytes(availableBytes)}"
+                )
+            )
+        }
+
         // Save .torrent file to app state dir if bytes available
         var savedTorrentPath: String? = null
         if (preview.torrentFileBytes != null && preview.torrentFileBytes.isNotEmpty()) {
@@ -430,6 +445,41 @@ object TorrentSessionEngine {
                 val repo = TorrentRepository(AppDatabase.getInstance(context).torrentDao())
                 repo.updateTorrent(entity.copy(state = TorrentState.FAILED.name, errorMessage = err.localizedMessage))
             }
+        }
+    }
+
+    fun getAvailableStorageBytes(path: String): Long {
+        return runCatching {
+            val dir = File(path).apply { if (!exists()) mkdirs() }
+            val stat = android.os.StatFs(dir.absolutePath)
+            stat.availableBytes
+        }.getOrDefault(-1L)
+    }
+
+    fun pauseAll(context: Context) {
+        val ctx = context.applicationContext
+        engineScope.launch {
+            val repo = TorrentRepository(AppDatabase.getInstance(ctx).torrentDao())
+            val active = repo.getAllSync().filter {
+                it.state == TorrentState.DOWNLOADING.name ||
+                    it.state == TorrentState.FETCHING_METADATA.name ||
+                    it.state == TorrentState.SEEDING.name ||
+                    it.state == TorrentState.QUEUED.name
+            }
+            active.forEach { pause(ctx, it.infoHash) }
+        }
+    }
+
+    fun resumeAll(context: Context) {
+        val ctx = context.applicationContext
+        engineScope.launch {
+            val repo = TorrentRepository(AppDatabase.getInstance(ctx).torrentDao())
+            val paused = repo.getAllSync().filter {
+                it.state == TorrentState.PAUSED.name ||
+                    it.state == TorrentState.FAILED.name ||
+                    it.state == TorrentState.QUEUED.name
+            }
+            paused.forEach { resume(ctx, it.infoHash) }
         }
     }
 

@@ -196,5 +196,37 @@ class TorrentFeatureTest {
         val savedFiles = repo.getFilesSync(info.infoHash)
         assertEquals(1, savedFiles.size)
         assertEquals(4, savedFiles[0].priority)
+
+        // 6. Duplicate prevention by infoHash
+        val dupRes = TorrentSessionEngine.startTorrent(
+            context = ctx,
+            preview = info,
+            saveDirPath = File(ctx.filesDir, "valid_torrents").absolutePath,
+            selectedFileIndices = setOf(0),
+            sequential = false
+        )
+        assertTrue(dupRes.isFailure)
+        assertTrue(dupRes.exceptionOrNull()?.message.orEmpty().contains("مضاف مسبقاً"))
+
+        // 7. Magnet with pending metadata (empty file list) persists cleanly as FETCHING_METADATA
+        val magnetPending = TorrentPreviewInfo(
+            infoHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            name = "BigBuckBunny.mp4",
+            totalBytes = 0L,
+            sourceUri = "magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb&dn=BigBuckBunny.mp4",
+            trackers = emptyList(),
+            files = emptyList(),
+            torrentFileBytes = null
+        )
+        TorrentSessionEngine.startTorrent(
+            context = ctx,
+            preview = magnetPending,
+            saveDirPath = File(ctx.filesDir, "valid_torrents").absolutePath,
+            selectedFileIndices = null,
+            sequential = true
+        )
+        val magnetEntity = repo.getByHash(magnetPending.infoHash)
+        assertNotNull(magnetEntity)
+        assertEquals("BigBuckBunny.mp4", magnetEntity?.name)
     }
 }

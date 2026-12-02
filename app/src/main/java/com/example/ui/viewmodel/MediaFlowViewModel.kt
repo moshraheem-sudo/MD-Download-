@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 enum class AppNavScreen {
     HOME,
     BROWSER,
+    TORRENT,
     DOWNLOADS,
     SETTINGS
 }

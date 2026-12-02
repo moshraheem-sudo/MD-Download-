@@ -341,7 +341,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("home_torrent_card")
-                        .clickable { showTorrentWorkspace = true },
+                        .clickable { viewModel.navigateTo(AppNavScreen.TORRENT) },
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = Color(0xFF10B981).copy(alpha = 0.14f)
@@ -989,13 +989,6 @@ fun HomeScreen(
         }
     }
 
-    if (showTorrentWorkspace) {
-        com.example.ui.components.TorrentWorkspaceDialog(
-            torrentViewModel = torrentViewModel,
-            onOpenMedia = { viewModel.playMedia(it) },
-            onDismiss = { showTorrentWorkspace = false }
-        )
-    }
 }
 
 @Composable

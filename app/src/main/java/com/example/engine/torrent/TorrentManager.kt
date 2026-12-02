@@ -43,6 +43,25 @@ class TorrentViewModel(application: Application) : AndroidViewModel(application)
     private val _actionMessage = MutableStateFlow<String?>(null)
     val actionMessage: StateFlow<String?> = _actionMessage.asStateFlow()
 
+    private val _isStartingTorrent = MutableStateFlow(false)
+    val isStartingTorrent: StateFlow<Boolean> = _isStartingTorrent.asStateFlow()
+
+    private val _pendingInputUri = MutableStateFlow<String?>(null)
+    val pendingInputUri: StateFlow<String?> = _pendingInputUri.asStateFlow()
+
+    private val _pendingTorrentBytes = MutableStateFlow<ByteArray?>(null)
+    val pendingTorrentBytes: StateFlow<ByteArray?> = _pendingTorrentBytes.asStateFlow()
+
+    fun setPendingTorrent(uri: String?, bytes: ByteArray?) {
+        _pendingInputUri.value = uri
+        _pendingTorrentBytes.value = bytes
+    }
+
+    fun clearPendingTorrent() {
+        _pendingInputUri.value = null
+        _pendingTorrentBytes.value = null
+    }
+
     init {
         TorrentSettingsManager.init(application)
     }
@@ -54,6 +73,11 @@ class TorrentViewModel(application: Application) : AndroidViewModel(application)
         _previewInfo.value = null
         _previewError.value = null
         _isFetchingPreview.value = false
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun setPreviewForTest(info: TorrentPreviewInfo?) {
+        _previewInfo.value = info
     }
 
     fun clearActionMessage() {
@@ -87,22 +111,36 @@ class TorrentViewModel(application: Application) : AndroidViewModel(application)
         sequential: Boolean,
         onStarted: () -> Unit = {}
     ) {
+        if (_isStartingTorrent.value) return
         viewModelScope.launch {
-            val res = TorrentSessionEngine.startTorrent(
-                context = getApplication(),
-                preview = preview,
-                saveDirPath = saveDirPath,
-                selectedFileIndices = selectedFileIndices,
-                sequential = sequential
-            )
-            res.onSuccess {
-                _actionMessage.value = "تمت إضافة التورنت: ${it.name}"
-                clearPreview()
-                onStarted()
-            }.onFailure { err ->
-                _previewError.value = err.localizedMessage ?: "تعذر بدء التورنت"
+            _isStartingTorrent.value = true
+            try {
+                val res = TorrentSessionEngine.startTorrent(
+                    context = getApplication(),
+                    preview = preview,
+                    saveDirPath = saveDirPath,
+                    selectedFileIndices = selectedFileIndices,
+                    sequential = sequential
+                )
+                res.onSuccess {
+                    _actionMessage.value = "تمت إضافة التورنت: ${it.name}"
+                    clearPreview()
+                    onStarted()
+                }.onFailure { err ->
+                    _previewError.value = err.localizedMessage ?: "تعذر بدء التورنت"
+                }
+            } finally {
+                _isStartingTorrent.value = false
             }
         }
+    }
+
+    fun pauseAll() {
+        TorrentSessionEngine.pauseAll(getApplication())
+    }
+
+    fun resumeAll() {
+        TorrentSessionEngine.resumeAll(getApplication())
     }
 
     fun pause(infoHash: String) {

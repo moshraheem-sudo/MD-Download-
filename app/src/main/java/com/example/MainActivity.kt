@@ -88,6 +88,13 @@ class MainActivity : ComponentActivity() {
 
             val currentScreen by viewModel.currentScreen.collectAsState()
             val activeCount by viewModel.activeCount.collectAsState()
+            val torrentViewModel: com.example.engine.torrent.TorrentViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+            val allTorrents by torrentViewModel.allTorrents.collectAsState()
+            val activeTorrentsCount = allTorrents.count {
+                it.state == com.example.data.model.TorrentState.DOWNLOADING.name ||
+                    it.state == com.example.data.model.TorrentState.FETCHING_METADATA.name ||
+                    it.state == com.example.data.model.TorrentState.QUEUED.name
+            }
             val language by viewModel.selectedLanguage.collectAsState()
             val themeMode by viewModel.themeMode.collectAsState()
 
@@ -146,6 +153,7 @@ class MainActivity : ComponentActivity() {
                             MediaFlowNavBar(
                                 currentScreen = currentScreen,
                                 activeDownloadsCount = activeCount,
+                                activeTorrentsCount = activeTorrentsCount,
                                 onNavigate = { screen ->
                                     viewModel.navigateTo(screen)
                                 }
@@ -159,6 +167,11 @@ class MainActivity : ComponentActivity() {
                         when (currentScreen) {
                             AppNavScreen.HOME -> HomeScreen(viewModel = viewModel, modifier = contentModifier)
                             AppNavScreen.BROWSER -> BrowserScreen(viewModel = viewModel, modifier = contentModifier)
+                            AppNavScreen.TORRENT -> com.example.ui.screens.TorrentScreen(
+                                torrentViewModel = torrentViewModel,
+                                onOpenMedia = { viewModel.playMedia(it) },
+                                modifier = contentModifier
+                            )
                             AppNavScreen.DOWNLOADS -> DownloadsScreen(viewModel = viewModel, modifier = contentModifier)
                             AppNavScreen.SETTINGS -> SettingsScreen(viewModel = viewModel, modifier = contentModifier)
                         }
@@ -175,18 +188,15 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        if (incomingTorrentUri.value != null || incomingTorrentBytes.value != null) {
-                            val tVm: com.example.engine.torrent.TorrentViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
-                            com.example.ui.components.TorrentWorkspaceDialog(
-                                torrentViewModel = tVm,
-                                initialUri = incomingTorrentUri.value,
-                                initialBytes = incomingTorrentBytes.value,
-                                onOpenMedia = { viewModel.playMedia(it) },
-                                onDismiss = {
-                                    incomingTorrentUri.value = null
-                                    incomingTorrentBytes.value = null
-                                }
-                            )
+                        val pendingUri = incomingTorrentUri.value
+                        val pendingBytes = incomingTorrentBytes.value
+                        LaunchedEffect(pendingUri, pendingBytes) {
+                            if (pendingUri != null || pendingBytes != null) {
+                                torrentViewModel.setPendingTorrent(pendingUri, pendingBytes)
+                                incomingTorrentUri.value = null
+                                incomingTorrentBytes.value = null
+                                viewModel.navigateTo(AppNavScreen.TORRENT)
+                            }
                         }
                     }
                 }
