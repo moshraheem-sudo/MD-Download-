@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
@@ -51,15 +52,19 @@ fun MediaFlowNavBar(
             icon = {
                 Icon(
                     imageVector = if (currentScreen == AppNavScreen.HOME) Icons.Filled.Home else Icons.Outlined.Home,
-                    contentDescription = stringResource(R.string.nav_home)
+                    contentDescription = stringResource(R.string.nav_home),
+                    modifier = Modifier.size(21.dp)
                 )
             },
             label = {
                 Text(
                     text = stringResource(R.string.nav_home),
-                    style = MaterialTheme.typography.labelMedium,
+                    fontSize = 9.5.sp,
+                    lineHeight = 12.sp,
+                    letterSpacing = (-0.2).sp,
+                    softWrap = false,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Visible
                 )
             },
             modifier = Modifier.testTag("nav_item_home")
@@ -72,15 +77,19 @@ fun MediaFlowNavBar(
             icon = {
                 Icon(
                     imageVector = if (currentScreen == AppNavScreen.BROWSER) Icons.Filled.Language else Icons.Outlined.Language,
-                    contentDescription = stringResource(R.string.nav_browser)
+                    contentDescription = stringResource(R.string.nav_browser),
+                    modifier = Modifier.size(21.dp)
                 )
             },
             label = {
                 Text(
                     text = stringResource(R.string.nav_browser),
-                    style = MaterialTheme.typography.labelMedium,
+                    fontSize = 9.5.sp,
+                    lineHeight = 12.sp,
+                    letterSpacing = (-0.2).sp,
+                    softWrap = false,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Visible
                 )
             },
             modifier = Modifier.testTag("nav_item_browser")
@@ -98,28 +107,33 @@ fun MediaFlowNavBar(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
                             ) {
-                                Text(activeTorrentsCount.toString(), style = MaterialTheme.typography.labelSmall)
+                                Text(activeTorrentsCount.toString(), fontSize = 9.sp)
                             }
                         }
                     ) {
                         Icon(
                             imageVector = if (currentScreen == AppNavScreen.TORRENT) Icons.Filled.FolderZip else Icons.Outlined.FolderZip,
-                            contentDescription = stringResource(R.string.nav_torrent)
+                            contentDescription = stringResource(R.string.nav_torrent),
+                            modifier = Modifier.size(21.dp)
                         )
                     }
                 } else {
                     Icon(
                         imageVector = if (currentScreen == AppNavScreen.TORRENT) Icons.Filled.FolderZip else Icons.Outlined.FolderZip,
-                        contentDescription = stringResource(R.string.nav_torrent)
+                        contentDescription = stringResource(R.string.nav_torrent),
+                        modifier = Modifier.size(21.dp)
                     )
                 }
             },
             label = {
                 Text(
                     text = stringResource(R.string.nav_torrent),
-                    style = MaterialTheme.typography.labelMedium,
+                    fontSize = 9.5.sp,
+                    lineHeight = 12.sp,
+                    letterSpacing = (-0.2).sp,
+                    softWrap = false,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Visible
                 )
             },
             modifier = Modifier.testTag("nav_item_torrent")
@@ -137,28 +151,33 @@ fun MediaFlowNavBar(
                                 containerColor = MaterialTheme.colorScheme.secondary,
                                 contentColor = MaterialTheme.colorScheme.onSecondary
                             ) {
-                                Text(activeDownloadsCount.toString(), style = MaterialTheme.typography.labelSmall)
+                                Text(activeDownloadsCount.toString(), fontSize = 9.sp)
                             }
                         }
                     ) {
                         Icon(
                             imageVector = if (currentScreen == AppNavScreen.DOWNLOADS) Icons.Filled.Download else Icons.Outlined.Download,
-                            contentDescription = stringResource(R.string.nav_downloads)
+                            contentDescription = stringResource(R.string.nav_downloads),
+                            modifier = Modifier.size(21.dp)
                         )
                     }
                 } else {
                     Icon(
                         imageVector = if (currentScreen == AppNavScreen.DOWNLOADS) Icons.Filled.Download else Icons.Outlined.Download,
-                        contentDescription = stringResource(R.string.nav_downloads)
+                        contentDescription = stringResource(R.string.nav_downloads),
+                        modifier = Modifier.size(21.dp)
                     )
                 }
             },
             label = {
                 Text(
                     text = stringResource(R.string.nav_downloads),
-                    style = MaterialTheme.typography.labelMedium,
+                    fontSize = 9.5.sp,
+                    lineHeight = 12.sp,
+                    letterSpacing = (-0.2).sp,
+                    softWrap = false,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Visible
                 )
             },
             modifier = Modifier.testTag("nav_item_downloads")
@@ -171,15 +190,19 @@ fun MediaFlowNavBar(
             icon = {
                 Icon(
                     imageVector = if (currentScreen == AppNavScreen.SETTINGS) Icons.Filled.Settings else Icons.Outlined.Settings,
-                    contentDescription = stringResource(R.string.nav_settings)
+                    contentDescription = stringResource(R.string.nav_settings),
+                    modifier = Modifier.size(21.dp)
                 )
             },
             label = {
                 Text(
                     text = stringResource(R.string.nav_settings),
-                    style = MaterialTheme.typography.labelMedium,
+                    fontSize = 9.5.sp,
+                    lineHeight = 12.sp,
+                    letterSpacing = (-0.2).sp,
+                    softWrap = false,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Visible
                 )
             },
             modifier = Modifier.testTag("nav_item_settings")
