@@ -171,5 +171,30 @@ class TorrentFeatureTest {
         )
         assertTrue(startRes.isFailure)
         assertTrue(startRes.exceptionOrNull() is SecurityException)
+
+        // 4. Local SAF id like "msf:1000196580" without bytes returns clear guidance instead of generic unsafe URL error
+        val msfRes = TorrentSessionEngine.fetchMetadataPreview(ctx, "msf:1000196580", null)
+        assertTrue(msfRes.isFailure)
+        val msfMsg = msfRes.exceptionOrNull()?.message.orEmpty()
+        assertTrue("Expected helpful SAF/.torrent guidance message, got: $msfMsg", msfMsg.contains(".torrent"))
+
+        // 5. Valid .torrent bytes retain torrentFileBytes so startTorrent can persist .torrent + files cleanly
+        assertTrue(info.torrentFileBytes != null && info.torrentFileBytes!!.isNotEmpty())
+        val validStartRes = TorrentSessionEngine.startTorrent(
+            context = ctx,
+            preview = info,
+            saveDirPath = File(ctx.filesDir, "valid_torrents").absolutePath,
+            selectedFileIndices = setOf(0),
+            sequential = true
+        )
+        // Even on JVM without native Android .so, startTorrent persists entity & files before ensureStarted check
+        val repo = TorrentRepository(AppDatabase.getInstance(ctx).torrentDao())
+        val savedEntity = repo.getByHash(info.infoHash)
+        assertNotNull(savedEntity)
+        assertEquals("UbuntuDemo.iso", savedEntity?.name)
+        assertTrue(savedEntity?.sequentialDownload == true)
+        val savedFiles = repo.getFilesSync(info.infoHash)
+        assertEquals(1, savedFiles.size)
+        assertEquals(4, savedFiles[0].priority)
     }
 }

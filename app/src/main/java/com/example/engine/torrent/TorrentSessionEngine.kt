@@ -128,6 +128,12 @@ object TorrentSessionEngine {
             setInteger(settings_pack.int_types.connections_limit.swigValue(), s.maxConnections)
             setInteger(settings_pack.int_types.active_downloads.swigValue(), s.maxActiveDownloads)
             setString(settings_pack.string_types.user_agent.swigValue(), "IRQDownload/2.4")
+            if (s.dhtEnabled) {
+                setString(
+                    settings_pack.string_types.dht_bootstrap_nodes.swigValue(),
+                    "router.bittorrent.com:6881,router.utorrent.com:6881,dht.transmissionbt.com:6881,dht.aelitis.com:6881"
+                )
+            }
         }
     }
 
@@ -220,6 +226,12 @@ object TorrentSessionEngine {
                         files = emptyList(),
                         torrentFileBytes = null
                     )
+                )
+            }
+
+            if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) {
+                return@withContext Result.failure(
+                    IllegalArgumentException("يرجى إدخال رابط Magnet أو http/https صالح، أو اختيار ملف .torrent عبر زر «اختيار ملف .torrent».")
                 )
             }
 
@@ -384,8 +396,8 @@ object TorrentSessionEngine {
     private fun launchTorrentHandle(context: Context, entity: TorrentEntity, files: List<TorrentFileEntity>) {
         val sm = sessionManager ?: return
         val saveDir = File(entity.saveDir).apply { if (!exists()) mkdirs() }
-        val torrentFile = entity.torrentFilePath?.let { File(it) }?.takeIf { it.exists() }
-        val resumeFile = entity.resumeDataPath?.let { File(it) }?.takeIf { it.exists() }
+        val torrentFile = entity.torrentFilePath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0L }
+        val resumeFile = entity.resumeDataPath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0L }
 
         runCatching {
             if (torrentFile != null) {
@@ -634,7 +646,7 @@ object TorrentSessionEngine {
                                 existing.copy(
                                     name = SecurityGuard.sanitizeFileName(ti.name()),
                                     totalBytes = ti.totalSize(),
-                                    torrentFilePath = tf.absolutePath,
+                                    torrentFilePath = tf.absolutePath.takeIf { tf.exists() } ?: existing.torrentFilePath,
                                     state = TorrentState.DOWNLOADING.name
                                 )
                             )

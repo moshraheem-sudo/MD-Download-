@@ -4,6 +4,7 @@ package com.example.ui.components
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -118,6 +121,8 @@ fun TorrentWorkspaceDialog(
     val actionMessage by torrentViewModel.actionMessage.collectAsState()
 
     var inputText by remember(initialUri) { mutableStateOf(initialUri.orEmpty()) }
+    var pickedTorrentBytes by remember(initialBytes) { mutableStateOf(initialBytes) }
+    var pickedDisplayName by remember { mutableStateOf<String?>(null) }
     var savePath by remember(settings.savePath) {
         mutableStateOf(settings.savePath.ifBlank { TorrentSettingsManager.getDefaultSaveDir(context).absolutePath })
     }
@@ -127,6 +132,7 @@ fun TorrentWorkspaceDialog(
 
     LaunchedEffect(initialUri, initialBytes) {
         if (initialBytes != null && initialBytes.isNotEmpty()) {
+            pickedTorrentBytes = initialBytes
             torrentViewModel.fetchPreview(null, initialBytes)
         } else if (!initialUri.isNullOrBlank()) {
             torrentViewModel.fetchPreview(initialUri)
@@ -151,10 +157,23 @@ fun TorrentWorkspaceDialog(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
+            val resolvedName = runCatching {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) cursor.getString(idx) else null
+                    } else null
+                }
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+                ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() && !it.startsWith("msf:") }
+                ?: "local.torrent"
+
             runCatching {
                 context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             }.getOrNull()?.let { bytes ->
-                inputText = uri.lastPathSegment ?: "local.torrent"
+                pickedTorrentBytes = bytes
+                pickedDisplayName = resolvedName
+                inputText = resolvedName
                 torrentViewModel.fetchPreview(null, bytes)
             } ?: Toast.makeText(context, "تعذر قراءة ملف .torrent", Toast.LENGTH_SHORT).show()
         }
@@ -162,12 +181,14 @@ fun TorrentWorkspaceDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
                 .testTag("torrent_workspace_dialog"),
             color = MaterialTheme.colorScheme.background
         ) {
@@ -204,65 +225,87 @@ fun TorrentWorkspaceDialog(
 
                 if (activeTab == 0) {
                     // Add & Preview Torrent
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 14.dp),
-                        contentPadding = PaddingValues(vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        item {
-                            Card(
-                                shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                            ) {
-                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(
-                                        value = inputText,
-                                        onValueChange = { inputText = it },
-                                        label = { Text(stringResource(R.string.torrent_input_hint), fontSize = 12.sp) },
-                                        singleLine = true,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("torrent_uri_input")
-                                    )
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                                val clip = cm.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
-                                                if (clip.isNotBlank()) inputText = clip
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp),
+                            contentPadding = PaddingValues(vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            item {
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(
+                                            value = inputText,
+                                            onValueChange = {
+                                                inputText = it
+                                                if (it != pickedDisplayName) {
+                                                    pickedTorrentBytes = null
+                                                    pickedDisplayName = null
+                                                }
                                             },
-                                            modifier = Modifier.weight(1f).height(38.dp),
-                                            contentPadding = PaddingValues(horizontal = 8.dp)
+                                            label = { Text(stringResource(R.string.torrent_input_hint), fontSize = 12.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("torrent_uri_input")
+                                        )
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(stringResource(R.string.btn_paste), fontSize = 12.sp)
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                    val clip = cm.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+                                                    if (clip.isNotBlank()) {
+                                                        pickedTorrentBytes = null
+                                                        pickedDisplayName = null
+                                                        inputText = clip
+                                                    }
+                                                },
+                                                modifier = Modifier.weight(1f).height(38.dp),
+                                                contentPadding = PaddingValues(horizontal = 8.dp)
+                                            ) {
+                                                Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(stringResource(R.string.btn_paste), fontSize = 12.sp)
+                                            }
+
+                                            OutlinedButton(
+                                                onClick = {
+                                                    torrentPicker.launch(arrayOf("application/x-bittorrent", "application/octet-stream", "*/*"))
+                                                },
+                                                modifier = Modifier.weight(1f).height(38.dp),
+                                                contentPadding = PaddingValues(horizontal = 8.dp)
+                                            ) {
+                                                Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(stringResource(R.string.torrent_pick_file), fontSize = 12.sp)
+                                            }
                                         }
 
-                                        OutlinedButton(
+                                        Button(
                                             onClick = {
-                                                torrentPicker.launch(arrayOf("application/x-bittorrent", "application/octet-stream", "*/*"))
+                                                val bytesToUse = if (pickedTorrentBytes != null && inputText == pickedDisplayName) {
+                                                    pickedTorrentBytes
+                                                } else {
+                                                    null
+                                                }
+                                                torrentViewModel.fetchPreview(
+                                                    if (bytesToUse != null) null else inputText,
+                                                    bytesToUse
+                                                )
                                             },
-                                            modifier = Modifier.weight(1f).height(38.dp),
-                                            contentPadding = PaddingValues(horizontal = 8.dp)
+                                            enabled = inputText.isNotBlank() && !isFetching,
+                                            modifier = Modifier.fillMaxWidth().height(42.dp)
                                         ) {
-                                            Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(stringResource(R.string.torrent_pick_file), fontSize = 12.sp)
-                                        }
-                                    }
-
-                                    Button(
-                                        onClick = { torrentViewModel.fetchPreview(inputText) },
-                                        enabled = inputText.isNotBlank() && !isFetching,
-                                        modifier = Modifier.fillMaxWidth().height(42.dp)
-                                    ) {
                                         if (isFetching) {
                                             CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                                             Spacer(modifier = Modifier.width(8.dp))
@@ -392,25 +435,39 @@ fun TorrentWorkspaceDialog(
                                             }
                                         }
 
-                                        Button(
-                                            onClick = {
-                                                val selSet = if (info.files.isEmpty()) null else selectedFiles.filterValues { it }.keys
-                                                torrentViewModel.startTorrent(
-                                                    preview = info,
-                                                    saveDirPath = savePath,
-                                                    selectedFileIndices = selSet,
-                                                    sequential = sequentialMode,
-                                                    onStarted = { activeTab = 1 }
-                                                )
-                                            },
-                                            modifier = Modifier.fillMaxWidth().height(44.dp),
-                                            shape = RoundedCornerShape(12.dp)
-                                        ) {
-                                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(stringResource(R.string.btn_start_download), fontWeight = FontWeight.Bold)
-                                        }
                                     }
+                                }
+                            }
+                        }
+                        }
+
+                        previewInfo?.let { info ->
+                            Surface(
+                                tonalElevation = 4.dp,
+                                shadowElevation = 8.dp,
+                                color = MaterialTheme.colorScheme.surface,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Button(
+                                    onClick = {
+                                        val selSet = if (info.files.isEmpty()) null else selectedFiles.filterValues { it }.keys
+                                        torrentViewModel.startTorrent(
+                                            preview = info,
+                                            saveDirPath = savePath,
+                                            selectedFileIndices = selSet,
+                                            sequential = sequentialMode,
+                                            onStarted = { activeTab = 1 }
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                        .height(46.dp),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(stringResource(R.string.btn_start_download), fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -546,30 +603,37 @@ private fun TorrentManagerCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = "${item.progressPercent}% • ${FormatUtils.formatBytes(item.downloadedBytes)} / ${FormatUtils.formatBytes(item.totalBytes)}",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = "S:${item.seeders} • P:${item.peers}",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1
                 )
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val etaText = if (item.etaSeconds >= 0) "${item.etaSeconds / 60}m ${item.etaSeconds % 60}s" else "--:--"
                 Text(
                     text = "↓ ${item.downloadRateBytesPerSec / 1024} KB/s  ↑ ${item.uploadRateBytesPerSec / 1024} KB/s  • $etaText",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
