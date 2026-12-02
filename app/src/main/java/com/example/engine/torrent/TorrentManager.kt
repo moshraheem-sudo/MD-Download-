@@ -174,6 +174,13 @@ class TorrentViewModel(application: Application) : AndroidViewModel(application)
     fun getLivePeers(infoHash: String): List<TorrentPeerInfo> =
         TorrentSessionEngine.getLivePeers(infoHash)
 
+    fun getDiagnostics(infoHash: String? = null) =
+        TorrentSessionEngine.getDiagnostics(getApplication(), infoHash)
+
+    fun reannounce(infoHash: String) {
+        _actionMessage.value = TorrentSessionEngine.reannounce(getApplication(), infoHash)
+    }
+
     fun updateSettings(transform: (TorrentSettings) -> TorrentSettings) {
         viewModelScope.launch(Dispatchers.IO) {
             TorrentSettingsManager.update(getApplication(), transform)

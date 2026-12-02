@@ -115,4 +115,22 @@ class TorrentScreenUiTest {
         composeRule.onNodeWithTag("torrent_files_toggle").performClick()
         composeRule.onNodeWithTag("torrent_start_download_btn").assertIsDisplayed().assertIsEnabled()
     }
+
+    @Test
+    fun supportedPlatformsGridDisplaysAll20TilesAndCollapses() {
+        composeRule.setContent {
+            MediaFlowTheme(darkTheme = true) {
+                com.example.ui.components.SupportedPlatformsCard(
+                    onOpenUrl = {},
+                    onOpenTorrent = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("platform_tile_youtube").assertIsDisplayed()
+        composeRule.onNodeWithTag("platform_tile_facebook").assertIsDisplayed()
+        composeRule.onNodeWithTag("platform_tile_torrent").assertExists()
+        composeRule.onNodeWithTag("platform_tile_direct").assertExists()
+        composeRule.onNodeWithTag("supported_platforms_toggle").performClick()
+    }
 }

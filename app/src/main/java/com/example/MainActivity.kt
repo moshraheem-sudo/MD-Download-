@@ -93,6 +93,10 @@ class MainActivity : ComponentActivity() {
             val activeTorrentsCount = allTorrents.count {
                 it.state == com.example.data.model.TorrentState.DOWNLOADING.name ||
                     it.state == com.example.data.model.TorrentState.FETCHING_METADATA.name ||
+                    it.state == com.example.data.model.TorrentState.FINDING_PEERS.name ||
+                    it.state == com.example.data.model.TorrentState.CONNECTING.name ||
+                    it.state == com.example.data.model.TorrentState.CHECKING_FILES.name ||
+                    it.state == com.example.data.model.TorrentState.STALLED.name ||
                     it.state == com.example.data.model.TorrentState.QUEUED.name
             }
             val language by viewModel.selectedLanguage.collectAsState()

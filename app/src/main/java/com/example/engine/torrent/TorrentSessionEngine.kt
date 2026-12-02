@@ -11,12 +11,14 @@ import com.example.data.database.AppDatabase
 import com.example.data.model.DownloadStatus
 import com.example.data.model.MediaDownload
 import com.example.data.model.MediaType
+import com.example.data.model.TorrentDiagnosticsSnapshot
 import com.example.data.model.TorrentEntity
 import com.example.data.model.TorrentFileEntity
 import com.example.data.model.TorrentPeerInfo
 import com.example.data.model.TorrentPreviewFile
 import com.example.data.model.TorrentPreviewInfo
 import com.example.data.model.TorrentState
+import com.example.data.model.TorrentTrackerStatus
 import com.example.data.repository.TorrentRepository
 import com.example.engine.downloader.DownloadForegroundService
 import com.example.engine.downloader.DownloadNotificationHelper
@@ -42,16 +44,28 @@ import org.libtorrent4j.Sha1Hash
 import org.libtorrent4j.TorrentFlags
 import org.libtorrent4j.TorrentHandle
 import org.libtorrent4j.TorrentInfo
+import org.libtorrent4j.TorrentStatus
 import org.libtorrent4j.alerts.Alert
 import org.libtorrent4j.alerts.AlertType
+import org.libtorrent4j.alerts.DhtStatsAlert
+import org.libtorrent4j.alerts.FileErrorAlert
+import org.libtorrent4j.alerts.ListenFailedAlert
 import org.libtorrent4j.alerts.MetadataReceivedAlert
+import org.libtorrent4j.alerts.PeerConnectAlert
+import org.libtorrent4j.alerts.PeerDisconnectedAlert
 import org.libtorrent4j.alerts.SaveResumeDataAlert
 import org.libtorrent4j.alerts.StateUpdateAlert
 import org.libtorrent4j.alerts.TorrentErrorAlert
 import org.libtorrent4j.alerts.TorrentFinishedAlert
+import org.libtorrent4j.alerts.TrackerErrorAlert
+import org.libtorrent4j.alerts.TrackerReplyAlert
 import org.libtorrent4j.swig.settings_pack
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedDeque
 import java.util.concurrent.TimeUnit
 
 /**
@@ -73,6 +87,27 @@ object TorrentSessionEngine {
     private var isStarted = false
 
     private val lastDbPersistMs = ConcurrentHashMap<String, Long>()
+    private val firstPeerAttemptMs = ConcurrentHashMap<String, Long>()
+    private val lastReannounceMs = ConcurrentHashMap<String, Long>()
+    private val trackerStatusesMap = ConcurrentHashMap<String, ConcurrentHashMap<String, TorrentTrackerStatus>>()
+    private val recentAlertsQueue = ConcurrentLinkedDeque<String>()
+
+    @Volatile
+    private var lastSuccessfulContactMs: Long = 0L
+
+    @Volatile
+    private var lastListenError: String? = null
+
+    @Volatile
+    private var lastDhtNodes: Long = 0L
+
+    private fun recordAlert(msg: String) {
+        val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        recentAlertsQueue.addFirst("[$ts] $msg")
+        while (recentAlertsQueue.size > 50) {
+            recentAlertsQueue.pollLast()
+        }
+    }
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -113,10 +148,15 @@ object TorrentSessionEngine {
 
     private fun buildSettingsPack(s: TorrentSettings): SettingsPack {
         return SettingsPack().apply {
+            setInteger(settings_pack.int_types.alert_mask.swigValue(), 0x7fffffff)
             setBoolean(settings_pack.bool_types.enable_dht.swigValue(), s.dhtEnabled)
             setBoolean(settings_pack.bool_types.enable_lsd.swigValue(), true)
             setBoolean(settings_pack.bool_types.enable_upnp.swigValue(), true)
             setBoolean(settings_pack.bool_types.enable_natpmp.swigValue(), true)
+            setBoolean(settings_pack.bool_types.enable_outgoing_tcp.swigValue(), true)
+            setBoolean(settings_pack.bool_types.enable_incoming_tcp.swigValue(), true)
+            setBoolean(settings_pack.bool_types.enable_outgoing_utp.swigValue(), true)
+            setBoolean(settings_pack.bool_types.enable_incoming_utp.swigValue(), true)
             setBoolean(settings_pack.bool_types.announce_to_all_trackers.swigValue(), true)
             setBoolean(settings_pack.bool_types.announce_to_all_tiers.swigValue(), true)
             setInteger(
@@ -131,7 +171,7 @@ object TorrentSessionEngine {
             setInteger(settings_pack.int_types.active_downloads.swigValue(), s.maxActiveDownloads.coerceAtLeast(3))
             setInteger(settings_pack.int_types.active_limit.swigValue(), (s.maxActiveDownloads * 4).coerceAtLeast(12))
             setInteger(settings_pack.int_types.active_seeds.swigValue(), 5)
-            setString(settings_pack.string_types.listen_interfaces.swigValue(), "0.0.0.0:6881,[::]:6881,0.0.0.0:0")
+            setString(settings_pack.string_types.listen_interfaces.swigValue(), "0.0.0.0:0,[::]:0")
             setString(settings_pack.string_types.user_agent.swigValue(), "IRQDownload/2.4")
             if (s.dhtEnabled) {
                 setString(
@@ -427,6 +467,9 @@ object TorrentSessionEngine {
         val resumeFile = entity.resumeDataPath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0L }
 
         runCatching {
+            val hash = entity.infoHash.lowercase()
+            firstPeerAttemptMs[hash] = System.currentTimeMillis()
+            var isPrivate = false
             val baseFlags = if (entity.sequentialDownload) {
                 TorrentFlags.AUTO_MANAGED.or_(TorrentFlags.SEQUENTIAL_DOWNLOAD)
             } else {
@@ -434,6 +477,7 @@ object TorrentSessionEngine {
             }
             if (torrentFile != null) {
                 val ti = TorrentInfo(torrentFile)
+                isPrivate = runCatching { ti.swig().priv() }.getOrDefault(false)
                 val priorities = if (files.isNotEmpty()) {
                     Array(ti.numFiles()) { idx ->
                         val p = files.firstOrNull { it.fileIndex == idx }?.priority ?: 4
@@ -446,12 +490,12 @@ object TorrentSessionEngine {
             } else {
                 sm.download(entity.sourceUri, saveDir, baseFlags)
             }
-            findHandle(entity.infoHash)?.let { th: TorrentHandle ->
+            findHandle(hash)?.let { th: TorrentHandle ->
                 runCatching {
-                    th.setFlags(baseFlags)
+                    th.unsetFlags(TorrentFlags.PAUSED)
                     th.resume()
-                    // Add fallback public trackers if torrent has none, then announce immediately
-                    if (th.trackers().isEmpty()) {
+                    // Respect Private Torrent flag; only add fallback trackers if NOT private and torrent has no trackers
+                    if (!isPrivate && th.trackers().isEmpty()) {
                         listOf(
                             "udp://tracker.opentrackr.org:1337/announce",
                             "udp://open.stealth.si:80/announce",
@@ -462,6 +506,7 @@ object TorrentSessionEngine {
                         }
                     }
                     th.forceReannounce()
+                    recordAlert("Started handle $hash (private=$isPrivate, trackers=${th.trackers().size})")
                 }
             }
             DownloadForegroundService.start(context, 1)
@@ -472,6 +517,73 @@ object TorrentSessionEngine {
                 repo.updateTorrent(entity.copy(state = TorrentState.FAILED.name, errorMessage = err.localizedMessage))
             }
         }
+    }
+
+    fun reannounce(context: Context, infoHash: String): String {
+        val hash = infoHash.lowercase()
+        val now = System.currentTimeMillis()
+        val last = lastReannounceMs[hash] ?: 0L
+        if (now - last < 15_000L) {
+            val waitSec = ((15_000L - (now - last)) / 1000L).coerceAtLeast(1L)
+            return "يرجى الانتظار $waitSec ثانية احتراماً لحدود خادم التتبع."
+        }
+        val th = findHandle(hash) ?: return "المهمة غير محملة في الجلسة — اضغط استئناف."
+        lastReannounceMs[hash] = now
+        firstPeerAttemptMs[hash] = now
+        return runCatching {
+            th.forceReannounce()
+            recordAlert("Manual reannounce triggered for $hash")
+            "تم إرسال طلب إعادة الاتصال بالمتتبعات والأقران."
+        }.getOrElse { err ->
+            recordAlert("Reannounce error: ${err.localizedMessage}")
+            "تعذر إعادة الاتصال: ${err.localizedMessage}"
+        }
+    }
+
+    fun getDiagnostics(context: Context, infoHash: String? = null): TorrentDiagnosticsSnapshot {
+        val sm = sessionManager
+        val settings = TorrentSettingsManager.settings.value
+        val saveDirPath = settings.savePath.ifBlank { TorrentSettingsManager.getDefaultSaveDir(context).absolutePath }
+        val saveDir = File(saveDirPath)
+        val writable = runCatching { (saveDir.exists() || saveDir.mkdirs()) && saveDir.canWrite() }.getOrDefault(false)
+        val version = runCatching { org.libtorrent4j.LibTorrent.version() }.getOrDefault("Unavailable")
+        val dhtNodes = runCatching { sm?.stats()?.dhtNodes() ?: lastDhtNodes }.getOrDefault(lastDhtNodes)
+        lastDhtNodes = dhtNodes
+
+        val th = infoHash?.let { findHandle(it.lowercase()) }
+        val st = runCatching { th?.status() }.getOrNull()
+        val trackers = infoHash?.let { trackerStatusesMap[it.lowercase()]?.values?.toList() }.orEmpty()
+
+        val stopReason = when {
+            sm == null || !sm.isRunning -> "جلسة libtorrent متوقفة حالياً."
+            lastListenError != null -> "خطأ منفذ الاستماع: $lastListenError"
+            !writable -> "مجلد الحفظ غير قابل للكتابة: $saveDirPath"
+            st != null && st.numPeers() == 0 && st.numSeeds() == 0 ->
+                if (trackers.any { it.lastError != null }) {
+                    "فشل الاتصال بالمتتبعات: ${trackers.firstOrNull { it.lastError != null }?.lastError}"
+                } else {
+                    "جاري البحث عن بذور (Seeds) وأقران عبر المتتبعات وDHT..."
+                }
+            else -> null
+        }
+
+        return TorrentDiagnosticsSnapshot(
+            sessionRunning = sm?.isRunning == true,
+            libtorrentVersion = version,
+            dhtRunning = sm?.isDhtRunning == true,
+            dhtNodes = dhtNodes,
+            listenError = lastListenError,
+            lastSuccessfulContactMs = lastSuccessfulContactMs,
+            handleState = st?.state()?.name ?: "NONE",
+            handleValid = th?.isValid == true,
+            connectedPeers = st?.numPeers() ?: 0,
+            availableSeeds = st?.numSeeds() ?: 0,
+            savePath = saveDirPath,
+            savePathWritable = writable,
+            trackerStatuses = trackers,
+            recentAlerts = recentAlertsQueue.toList(),
+            stopOrStallReason = stopReason
+        )
     }
 
     fun getAvailableStorageBytes(path: String): Long {
@@ -736,6 +848,63 @@ object TorrentSessionEngine {
                         }
                     }
 
+                    AlertType.TRACKER_REPLY -> {
+                        val a = alert as? TrackerReplyAlert ?: return
+                        val th = a.handle() ?: return
+                        val hash = th.infoHash().toHex().lowercase()
+                        val url = a.trackerUrl().orEmpty()
+                        lastSuccessfulContactMs = System.currentTimeMillis()
+                        trackerStatusesMap.getOrPut(hash) { ConcurrentHashMap() }[url] =
+                            TorrentTrackerStatus(url = url, status = "متصل (${a.numPeers()} أقران)", peers = a.numPeers())
+                        recordAlert("Tracker reply [$url]: ${a.numPeers()} peers")
+                    }
+
+                    AlertType.TRACKER_ERROR -> {
+                        val a = alert as? TrackerErrorAlert ?: return
+                        val th = a.handle() ?: return
+                        val hash = th.infoHash().toHex().lowercase()
+                        val url = a.trackerUrl().orEmpty()
+                        val err = a.errorMessage().ifBlank { a.error().getMessage() }
+                        trackerStatusesMap.getOrPut(hash) { ConcurrentHashMap() }[url] =
+                            TorrentTrackerStatus(url = url, status = "خطأ", lastError = err)
+                        recordAlert("Tracker error [$url]: $err")
+                    }
+
+                    AlertType.PEER_CONNECT -> {
+                        val a = alert as? PeerConnectAlert ?: return
+                        lastSuccessfulContactMs = System.currentTimeMillis()
+                        recordAlert("Peer connected: ${a.endpoint()}")
+                    }
+
+                    AlertType.PEER_DISCONNECTED -> {
+                        val a = alert as? PeerDisconnectedAlert ?: return
+                        recordAlert("Peer disconnected: ${a.endpoint()} (${a.error().getMessage()})")
+                    }
+
+                    AlertType.LISTEN_FAILED -> {
+                        val a = alert as? ListenFailedAlert ?: return
+                        lastListenError = a.message()
+                        recordAlert("Listen failed: ${a.message()}")
+                    }
+
+                    AlertType.DHT_STATS -> {
+                        val a = alert as? DhtStatsAlert ?: return
+                        lastDhtNodes = runCatching { sessionManager?.stats()?.dhtNodes() ?: lastDhtNodes }.getOrDefault(lastDhtNodes)
+                    }
+
+                    AlertType.FILE_ERROR -> {
+                        val a = alert as? FileErrorAlert ?: return
+                        val th = a.handle() ?: return
+                        val hash = th.infoHash().toHex().lowercase()
+                        val msg = a.error().getMessage().ifBlank { "خطأ في الكتابة إلى الملف" }
+                        recordAlert("File error [$hash]: $msg")
+                        engineScope.launch {
+                            val repo = TorrentRepository(AppDatabase.getInstance(ctx).torrentDao())
+                            val existing = repo.getByHash(hash) ?: return@launch
+                            repo.updateTorrent(existing.copy(state = TorrentState.ERROR.name, errorMessage = msg))
+                        }
+                    }
+
                     AlertType.STATE_UPDATE -> {
                         val a = alert as? StateUpdateAlert ?: return
                         val statuses = a.status() ?: return
@@ -753,10 +922,23 @@ object TorrentSessionEngine {
                             val remaining = (totalWanted - st.totalWantedDone()).coerceAtLeast(0L)
                             val eta = if (dlRate > 0) remaining / dlRate else -1L
                             val isPaused = st.flags().and_(TorrentFlags.PAUSED).non_zero()
+                            val isAutoManaged = st.flags().and_(TorrentFlags.AUTO_MANAGED).non_zero()
+                            val ltState = st.state()
+                            if (dlRate > 0L) {
+                                lastSuccessfulContactMs = now
+                                firstPeerAttemptMs[hash] = now
+                            }
+                            val attemptElapsed = now - (firstPeerAttemptMs[hash] ?: now)
                             val newState = when {
+                                isPaused && isAutoManaged -> TorrentState.QUEUED.name
                                 isPaused -> TorrentState.PAUSED.name
+                                ltState == TorrentStatus.State.CHECKING_FILES || ltState == TorrentStatus.State.CHECKING_RESUME_DATA -> TorrentState.CHECKING_FILES.name
+                                ltState == TorrentStatus.State.DOWNLOADING_METADATA -> TorrentState.FETCHING_METADATA.name
                                 st.isFinished -> if (TorrentSettingsManager.settings.value.seedAfterComplete) TorrentState.SEEDING.name else TorrentState.COMPLETED.name
-                                else -> TorrentState.DOWNLOADING.name
+                                dlRate > 0L -> TorrentState.DOWNLOADING.name
+                                st.numPeers() > 0 || st.numSeeds() > 0 -> if (attemptElapsed > 35_000L) TorrentState.STALLED.name else TorrentState.CONNECTING.name
+                                attemptElapsed > 35_000L -> TorrentState.STALLED.name
+                                else -> TorrentState.FINDING_PEERS.name
                             }
 
                             engineScope.launch {
@@ -777,7 +959,7 @@ object TorrentSessionEngine {
                                         state = newState
                                     )
                                 )
-                                if (newState == TorrentState.DOWNLOADING.name) {
+                                if (newState == TorrentState.DOWNLOADING.name || newState == TorrentState.FINDING_PEERS.name || newState == TorrentState.CONNECTING.name) {
                                     val speedStr = "${dlRate / 1024} KB/s"
                                     val etaStr = if (eta >= 0) "${eta / 60}:${"%02d".format(eta % 60)}" else "--:--"
                                     DownloadNotificationHelper(ctx).showProgressNotification(

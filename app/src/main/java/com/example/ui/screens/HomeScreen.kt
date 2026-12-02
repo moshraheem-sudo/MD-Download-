@@ -148,7 +148,7 @@ fun HomeScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(38.dp)
                                 .clip(CircleShape)
                                 .background(PurplePrimaryDark.copy(alpha = 0.25f)),
                             contentAlignment = Alignment.Center
@@ -157,32 +157,30 @@ fun HomeScreen(
                                 imageVector = Icons.Default.Speed,
                                 contentDescription = null,
                                 tint = CyanStream,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = stringResource(R.string.home_hero_title),
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp,
+                                    fontSize = 14.5.sp,
                                     lineHeight = 20.sp
                                 ),
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = Color.White
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = stringResource(R.string.home_hero_subtitle),
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontSize = 12.sp,
-                                    lineHeight = 16.sp
+                                    lineHeight = 18.sp,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Justify,
+                                    lineBreak = androidx.compose.ui.text.style.LineBreak.Paragraph
                                 ),
-                                color = Color(0xFFCBD5E1),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                color = Color(0xFFCBD5E1)
                             )
                         }
                     }
@@ -190,181 +188,12 @@ fun HomeScreen(
             }
         }
 
-        // Supported Platforms Collapsible Grid Card (all supported sites visible in a full grid, collapsible)
+        // Responsive 4-Column Supported Platforms Grid Card (with local vector logos, collapsible)
         item {
-            var platformsExpanded by remember { mutableStateOf(true) }
-            val allPlatforms = remember {
-                listOf(
-                    Triple("YouTube", "https://m.youtube.com", Color(0xFFFF2222)),
-                    Triple("Facebook", "https://m.facebook.com", Color(0xFF1877F2)),
-                    Triple("Instagram", "https://www.instagram.com", Color(0xFFE1306C)),
-                    Triple("TikTok", "https://www.tiktok.com", Color(0xFF00F2FE)),
-                    Triple("X (Twitter)", "https://x.com", Color(0xFF1DA1F2)),
-                    Triple("Dailymotion", "https://www.dailymotion.com", Color(0xFF00AAFF)),
-                    Triple("OK.ru", "https://ok.ru", Color(0xFFEE8208)),
-                    Triple("Pinterest", "https://www.pinterest.com", Color(0xFFE60023)),
-                    Triple("Reddit", "https://www.reddit.com", Color(0xFFFF4500)),
-                    Triple("Vimeo", "https://vimeo.com", Color(0xFF1AB7EA)),
-                    Triple("VK", "https://vk.com", Color(0xFF0077FF)),
-                    Triple("SoundCloud", "https://soundcloud.com", Color(0xFFFF5500)),
-                    Triple("Rumble", "https://rumble.com", Color(0xFF85C742)),
-                    Triple("Bilibili", "https://www.bilibili.com", Color(0xFF00A1D6)),
-                    Triple("Tumblr", "https://www.tumblr.com", Color(0xFF35465C)),
-                    Triple("Snapchat", "https://www.snapchat.com", Color(0xFFFFFC00)),
-                    Triple("Archive.org", "https://archive.org", Color(0xFF9CA3AF)),
-                    Triple("Wikimedia", "https://commons.wikimedia.org", Color(0xFF339966)),
-                    Triple("Torrent / Magnet", "", Color(0xFF10B981)),
-                    Triple("روابط مباشرة", "", Color(0xFF8B5CF6))
-                )
-            }
-
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("supported_platforms_row"),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                )
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { platformsExpanded = !platformsExpanded }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Language,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "المواقع المدعومة (${allPlatforms.size})",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.5.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
-                        Icon(
-                            imageVector = if (platformsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                            contentDescription = if (platformsExpanded) "طي" else "توسيع",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    // Always-visible horizontal row of platform icon pills when collapsed
-                    if (!platformsExpanded) {
-                        androidx.compose.foundation.lazy.LazyRow(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            items(allPlatforms.size) { idx ->
-                                val (name, targetUrl, brandColor) = allPlatforms[idx]
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                                    border = BorderStroke(1.dp, brandColor.copy(alpha = 0.45f)),
-                                    modifier = Modifier.clickable {
-                                        if (targetUrl.isNotBlank()) {
-                                            viewModel.openInBrowser(targetUrl)
-                                        } else if (name.contains("Torrent", ignoreCase = true)) {
-                                            viewModel.navigateTo(AppNavScreen.TORRENT)
-                                        }
-                                    }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(16.dp)
-                                                .clip(CircleShape)
-                                                .background(brandColor.copy(alpha = 0.22f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = name.take(1).uppercase(),
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = brandColor
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Text(
-                                            text = name,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 10.5.sp
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    AnimatedVisibility(visible = platformsExpanded) {
-                        FlowRow(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            allPlatforms.forEach { (name, targetUrl, brandColor) ->
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                                    border = BorderStroke(1.dp, brandColor.copy(alpha = 0.45f)),
-                                    modifier = if (targetUrl.isNotBlank()) {
-                                        Modifier.clickable { viewModel.openInBrowser(targetUrl) }
-                                    } else {
-                                        Modifier
-                                    }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(6.dp)
-                                                .clip(CircleShape)
-                                                .background(brandColor)
-                                        )
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Text(
-                                            text = name,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 11.sp
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            com.example.ui.components.SupportedPlatformsCard(
+                onOpenUrl = { url -> viewModel.openInBrowser(url) },
+                onOpenTorrent = { viewModel.navigateTo(AppNavScreen.TORRENT) }
+            )
         }
 
         // Auto-detected Facebook URL from clipboard banner

@@ -228,5 +228,10 @@ class TorrentFeatureTest {
         val magnetEntity = repo.getByHash(magnetPending.infoHash)
         assertNotNull(magnetEntity)
         assertEquals("BigBuckBunny.mp4", magnetEntity?.name)
+
+        // 8. Diagnostics snapshot returns real state and writable save path
+        val diag = TorrentSessionEngine.getDiagnostics(ctx, info.infoHash)
+        assertTrue(diag.savePath.isNotBlank())
+        assertTrue(diag.savePathWritable)
     }
 }
