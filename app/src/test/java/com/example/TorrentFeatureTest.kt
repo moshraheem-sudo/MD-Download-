@@ -13,6 +13,7 @@ import com.example.data.model.TorrentState
 import com.example.data.repository.TorrentRepository
 import com.example.engine.torrent.TorrentSessionEngine
 import com.example.engine.torrent.TorrentSettingsManager
+import com.example.engine.torrent.publicFallbackTrackerUrls
 import com.example.util.FeatureFlags
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -30,6 +31,20 @@ import java.nio.charset.StandardCharsets
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class TorrentFeatureTest {
+
+    @Test
+    fun publicFallbackTrackersAreAddedOnlyForKnownPublicTorrents() {
+        assertTrue(publicFallbackTrackerUrls(isPrivate = true, existingTrackerUrls = emptyList()).isEmpty())
+        assertTrue(publicFallbackTrackerUrls(isPrivate = null, existingTrackerUrls = emptyList()).isEmpty())
+
+        val existingTracker = "udp://tracker.opentrackr.org:1337/announce/"
+        val fallbackUrls = publicFallbackTrackerUrls(
+            isPrivate = false,
+            existingTrackerUrls = listOf(existingTracker)
+        )
+        assertTrue(fallbackUrls.isNotEmpty())
+        assertFalse(fallbackUrls.contains(existingTracker.trimEnd('/')))
+    }
 
     @Test
     fun testRoomMigration1To2PreservesExistingDownloadsAndAddsTorrentTables() {

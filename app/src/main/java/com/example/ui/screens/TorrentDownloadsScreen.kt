@@ -54,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -97,6 +98,12 @@ fun TorrentDownloadsScreen(
     var deleteCandidate by remember { mutableStateOf<TorrentEntity?>(null) }
     var diagnosticsTargetHash by remember { mutableStateOf<String?>(null) }
     var showDiagnostics by remember { mutableStateOf(false) }
+    val diagnosticsSnapshot by torrentViewModel.diagnostics.collectAsState()
+
+    LaunchedEffect(showDiagnostics, diagnosticsTargetHash) {
+        if (showDiagnostics) torrentViewModel.watchDiagnostics(diagnosticsTargetHash)
+        else torrentViewModel.stopWatchingDiagnostics()
+    }
 
     val filtered = remember(torrents, statusFilter) {
         when (statusFilter) {
@@ -242,11 +249,8 @@ fun TorrentDownloadsScreen(
     }
 
     if (showDiagnostics) {
-        val snap = remember(diagnosticsTargetHash, torrents) {
-            torrentViewModel.getDiagnostics(diagnosticsTargetHash)
-        }
         TorrentDiagnosticsDialog(
-            snapshot = snap,
+            snapshot = diagnosticsSnapshot ?: TorrentDiagnosticsSnapshot(),
             onDismiss = { showDiagnostics = false }
         )
     }
@@ -512,13 +516,45 @@ fun TorrentDiagnosticsDialog(
     } else {
         "لم يتم الاتصال بعد"
     }
+    val lastPiece = snapshot.lastSuccessfulPieceDownloadMs.takeIf { it > 0L }?.let {
+        SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(it))
+    } ?: "لم تُكتمل قطعة بعد"
+    val lastPayload = snapshot.lastPayloadReceivedMs.takeIf { it > 0L }?.let {
+        SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(it))
+    } ?: "لم يُستقبل Payload بعد"
+    val formatLimit: (Int) -> String = { limit ->
+        if (limit <= 0) "غير محدود" else "${FormatUtils.formatBytes(limit.toLong())}/s"
+    }
+    val availableDiskSpace = if (snapshot.availableDiskSpaceBytes < 0L) {
+        "غير متاح"
+    } else {
+        FormatUtils.formatBytes(snapshot.availableDiskSpaceBytes)
+    }
 
     val reportText = buildString {
         appendLine("=== IRQ Torrent Diagnostics ===")
         appendLine("Session Running: ${snapshot.sessionRunning} | libtorrent: ${snapshot.libtorrentVersion}")
         appendLine("Handle Valid: ${snapshot.handleValid} | Handle State: ${snapshot.handleState}")
         appendLine("Connected Peers: ${snapshot.connectedPeers} | Available Seeds: ${snapshot.availableSeeds}")
+        appendLine("Payload Speed: ${FormatUtils.formatBytes(snapshot.actualPayloadDownloadSpeedBytesPerSec.toLong())}/s")
+        appendLine("Payload Downloaded: ${FormatUtils.formatBytes(snapshot.totalPayloadDownloadedBytes)}")
+        appendLine("Wanted Done: ${snapshot.totalWantedDoneBytes} / ${snapshot.totalWantedBytes} bytes")
+        appendLine("Pieces: ${snapshot.completedPieces} / ${snapshot.totalPieces} | Requested Pieces: ${snapshot.requestedPieces}")
+        appendLine("Requested Blocks: ${snapshot.requestedBlocks} | Pending Blocks: ${snapshot.pendingBlocks}")
+        appendLine("Metadata: ${snapshot.metadataStatus} | Handshakes: ${snapshot.handshakePeers}")
+        appendLine("Choked/Unchoked: ${snapshot.peersRemoteChoked}/${snapshot.peersRemoteUnchoked}")
+        appendLine("Interested Peers: ${snapshot.peersInterestedInUs} | Active Downloaders: ${snapshot.activeDownloadingPeers}")
         appendLine("DHT Running: ${snapshot.dhtRunning} | DHT Nodes: ${snapshot.dhtNodes}")
+        appendLine("Limits (global): DL ${formatLimit(snapshot.globalDownloadLimitBytesPerSec)}, UL ${formatLimit(snapshot.globalUploadLimitBytesPerSec)}")
+        appendLine("Limits (torrent): DL ${formatLimit(snapshot.torrentDownloadLimitBytesPerSec)}, UL ${formatLimit(snapshot.torrentUploadLimitBytesPerSec)}")
+        appendLine("Completed pieces: $lastPiece | Last payload: $lastPayload")
+        appendLine("Disk write errors: ${snapshot.diskWriteErrors} | Hash failures: ${snapshot.hashFailures}")
+        appendLine("Available disk: $availableDiskSpace")
+        appendLine("Effective flags: ${snapshot.effectiveTorrentFlags.joinToString().ifBlank { "none" }}")
+        appendLine("Piece priorities: ${snapshot.piecePrioritySummary.ifBlank { "not available" }}")
+        appendLine("File priorities: ${snapshot.filePriorities.joinToString("; ")}")
+        appendLine("Listen endpoints: ${snapshot.actualListenEndpoints.joinToString()}")
+        appendLine("Fast resume: ${snapshot.resumeDataStatus}")
         appendLine("Save Path: ${snapshot.savePath} (Writable: ${snapshot.savePathWritable})")
         appendLine("Last Contact: $lastContact")
         snapshot.listenError?.let { appendLine("Listen Error: $it") }
@@ -529,6 +565,8 @@ fun TorrentDiagnosticsDialog(
         }
         appendLine("Recent Alerts (${snapshot.recentAlerts.size}):")
         snapshot.recentAlerts.take(15).forEach { appendLine(" * $it") }
+        appendLine("Socket/Protocol Errors (${snapshot.socketProtocolErrors.size}):")
+        snapshot.socketProtocolErrors.forEach { appendLine(" * $it") }
     }
 
     AlertDialog(
@@ -545,6 +583,25 @@ fun TorrentDiagnosticsDialog(
                     DiagRow("حالة الجلسة (Session)", if (snapshot.sessionRunning) "تعمل (${snapshot.libtorrentVersion})" else "متوقفة")
                     DiagRow("حالة المهمة (Handle)", "${snapshot.handleState} (صالح: ${snapshot.handleValid})")
                     DiagRow("الأقران / البذور", "Peers: ${snapshot.connectedPeers} | Seeds: ${snapshot.availableSeeds}")
+                    DiagRow("سرعة Payload الفعلية", "${FormatUtils.formatBytes(snapshot.actualPayloadDownloadSpeedBytesPerSec.toLong())}/s")
+                    DiagRow("Payload المستلم", FormatUtils.formatBytes(snapshot.totalPayloadDownloadedBytes))
+                    DiagRow("البيانات المطلوبة", "${FormatUtils.formatBytes(snapshot.totalWantedDoneBytes)} / ${FormatUtils.formatBytes(snapshot.totalWantedBytes)}")
+                    DiagRow("القطع", "${snapshot.completedPieces} / ${snapshot.totalPieces} مكتملة | ${snapshot.requestedPieces} مطلوبة")
+                    DiagRow("الكتل", "${snapshot.requestedBlocks} مطلوبة | ${snapshot.pendingBlocks} معلقة")
+                    DiagRow("Metadata / Handshake", "${snapshot.metadataStatus} | ${snapshot.handshakePeers}")
+                    DiagRow("Choked / Unchoked", "${snapshot.peersRemoteChoked} / ${snapshot.peersRemoteUnchoked}")
+                    DiagRow("Peers مهتمة / تنزيل نشط", "${snapshot.peersInterestedInUs} / ${snapshot.activeDownloadingPeers}")
+                    DiagRow("آخر قطعة مكتملة", lastPiece)
+                    DiagRow("آخر Payload مستلم", lastPayload)
+                    DiagRow("أخطاء الكتابة / Hash", "${snapshot.diskWriteErrors} / ${snapshot.hashFailures}")
+                    DiagRow("المساحة المتاحة", availableDiskSpace)
+                    DiagRow("أعلام المهمة", snapshot.effectiveTorrentFlags.joinToString().ifBlank { "none" })
+                    DiagRow("أولويات القطع", snapshot.piecePrioritySummary.ifBlank { "غير متاحة" })
+                    DiagRow("أولويات الملفات", snapshot.filePriorities.take(12).joinToString("; "))
+                    DiagRow("حدود السرعة العامة", "DL ${formatLimit(snapshot.globalDownloadLimitBytesPerSec)} | UL ${formatLimit(snapshot.globalUploadLimitBytesPerSec)}")
+                    DiagRow("حدود سرعة المهمة", "DL ${formatLimit(snapshot.torrentDownloadLimitBytesPerSec)} | UL ${formatLimit(snapshot.torrentUploadLimitBytesPerSec)}")
+                    DiagRow("نقاط الاستماع", snapshot.actualListenEndpoints.joinToString().ifBlank { "غير متاحة" })
+                    DiagRow("Fast Resume", snapshot.resumeDataStatus)
                     DiagRow("DHT", if (snapshot.dhtRunning) "نشط (${snapshot.dhtNodes} عقدة)" else "غير نشط")
                     DiagRow("آخر اتصال ناجح", lastContact)
                     DiagRow("مجلد الحفظ", "${snapshot.savePath} (قابل للكتابة: ${snapshot.savePathWritable})")
@@ -579,6 +636,17 @@ fun TorrentDiagnosticsDialog(
                 items(snapshot.recentAlerts.take(20)) { alertMsg ->
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Text(alertMsg, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (snapshot.socketProtocolErrors.isNotEmpty()) {
+                    item {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                        Text("أخطاء الشبكة والبروتوكول", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                    items(snapshot.socketProtocolErrors) { error ->
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(error, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             }

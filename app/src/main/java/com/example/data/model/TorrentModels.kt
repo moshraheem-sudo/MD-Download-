@@ -4,14 +4,20 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 
 enum class TorrentState {
+    INITIALIZING,
     QUEUED,
     FETCHING_METADATA,
+    FINDING_PEERS,
+    CONNECTING,
     DOWNLOADING,
+    STALLED,
     PAUSED,
     SEEDING,
     CHECKING,
+    CHECKING_FILES,
     COMPLETED,
     FAILED,
+    ERROR,
     CANCELLED
 }
 
@@ -80,4 +86,62 @@ data class TorrentPeerInfo(
     val downSpeedBytes: Long,
     val upSpeedBytes: Long,
     val progress: Float
+)
+
+data class TorrentTrackerStatus(
+    val url: String,
+    val status: String,
+    val peers: Int = 0,
+    val lastError: String? = null,
+    val updatedAtMs: Long = System.currentTimeMillis()
+)
+
+data class TorrentDiagnosticsSnapshot(
+    val sessionRunning: Boolean = false,
+    val libtorrentVersion: String = "N/A",
+    val dhtRunning: Boolean = false,
+    val dhtNodes: Long = 0L,
+    val listenError: String? = null,
+    val lastSuccessfulContactMs: Long = 0L,
+    val handleState: String = "NONE",
+    val handleValid: Boolean = false,
+    val connectedPeers: Int = 0,
+    val availableSeeds: Int = 0,
+    val actualPayloadDownloadSpeedBytesPerSec: Int = 0,
+    val totalPayloadDownloadedBytes: Long = 0L,
+    val totalWantedBytes: Long = 0L,
+    val totalWantedDoneBytes: Long = 0L,
+    val completedPieces: Int = 0,
+    val totalPieces: Int = 0,
+    val requestedPieces: Int = 0,
+    val requestedBlocks: Int = 0,
+    val pendingBlocks: Int = 0,
+    val metadataStatus: String = "غير متاح",
+    val handshakePeers: Int = 0,
+    val peersRemoteChoked: Int = 0,
+    val peersRemoteUnchoked: Int = 0,
+    val peersInterestedInUs: Int = 0,
+    val peersWeAreInterestedIn: Int = 0,
+    val activeDownloadingPeers: Int = 0,
+    val filePriorities: List<String> = emptyList(),
+    val piecePrioritySummary: String = "",
+    val effectiveTorrentFlags: List<String> = emptyList(),
+    val globalDownloadLimitBytesPerSec: Int = 0,
+    val globalUploadLimitBytesPerSec: Int = 0,
+    val torrentDownloadLimitBytesPerSec: Int = 0,
+    val torrentUploadLimitBytesPerSec: Int = 0,
+    val diskWriteErrors: Long = 0L,
+    val hashFailures: Long = 0L,
+    val availableDiskSpaceBytes: Long = -1L,
+    val lastSuccessfulPieceDownloadMs: Long = 0L,
+    val lastPayloadReceivedMs: Long = 0L,
+    val blockFinishedEvents: Long = 0L,
+    val actualListenEndpoints: List<String> = emptyList(),
+    val socketProtocolErrors: List<String> = emptyList(),
+    val resumeDataStatus: String = "غير متاح",
+    val savePath: String = "",
+    val savePathWritable: Boolean = false,
+    val trackerStatuses: List<TorrentTrackerStatus> = emptyList(),
+    val recentAlerts: List<String> = emptyList(),
+    val stopOrStallReason: String? = null
 )

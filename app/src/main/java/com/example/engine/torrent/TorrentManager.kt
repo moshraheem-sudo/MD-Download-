@@ -4,12 +4,16 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.database.AppDatabase
+import com.example.data.model.TorrentDiagnosticsSnapshot
 import com.example.data.model.TorrentEntity
 import com.example.data.model.TorrentFileEntity
 import com.example.data.model.TorrentPeerInfo
 import com.example.data.model.TorrentPreviewInfo
 import com.example.data.repository.TorrentRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -42,6 +46,10 @@ class TorrentViewModel(application: Application) : AndroidViewModel(application)
 
     private val _actionMessage = MutableStateFlow<String?>(null)
     val actionMessage: StateFlow<String?> = _actionMessage.asStateFlow()
+
+    private val _diagnostics = MutableStateFlow<TorrentDiagnosticsSnapshot?>(null)
+    val diagnostics: StateFlow<TorrentDiagnosticsSnapshot?> = _diagnostics.asStateFlow()
+    private var diagnosticsJob: Job? = null
 
     private val _isStartingTorrent = MutableStateFlow(false)
     val isStartingTorrent: StateFlow<Boolean> = _isStartingTorrent.asStateFlow()
@@ -176,6 +184,21 @@ class TorrentViewModel(application: Application) : AndroidViewModel(application)
 
     fun getDiagnostics(infoHash: String? = null) =
         TorrentSessionEngine.getDiagnostics(getApplication(), infoHash)
+
+    fun watchDiagnostics(infoHash: String?) {
+        diagnosticsJob?.cancel()
+        diagnosticsJob = viewModelScope.launch(Dispatchers.IO) {
+            while (isActive) {
+                _diagnostics.value = TorrentSessionEngine.getDiagnostics(getApplication(), infoHash)
+                delay(1_000L)
+            }
+        }
+    }
+
+    fun stopWatchingDiagnostics() {
+        diagnosticsJob?.cancel()
+        diagnosticsJob = null
+    }
 
     fun reannounce(infoHash: String) {
         _actionMessage.value = TorrentSessionEngine.reannounce(getApplication(), infoHash)
