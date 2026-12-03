@@ -124,17 +124,21 @@ object MediaExtractor {
                 }
             }
 
-            // 2. TikTok (TikTok Web, vt.tiktok, vm.tiktok, t/...)
-            if (TIKTOK_PATTERN.matcher(validUrl).find() || validUrl.contains("tiktok.com", true)) {
-                val tiktokResult = extractTikTok(validUrl)
-                if (tiktokResult.isSuccess) {
-                    val sanitized = com.example.engine.extractor.multi.MultiEngineCoordinator
-                        .sanitizeMetadataFormats(tiktokResult.getOrNull()!!, validUrl)
-                    if (sanitized != null) {
-                        com.example.engine.extractor.multi.MultiEngineCoordinator.recordSuccess("TikTok")
-                        return@withContext Result.success(sanitized)
-                    }
+            // 2. TikTok (Isolated Multi-Strategy TikTok Engine: vt.tiktok, vm.tiktok, www.tiktok)
+            if (com.example.engine.extractor.tiktok.TikTokSmartUrlResolver.isTikTokUrl(validUrl) ||
+                TIKTOK_PATTERN.matcher(validUrl).find()
+            ) {
+                val tiktokResult = com.example.engine.extractor.tiktok.TikTokMultiStrategyExtractor.extract(validUrl)
+                tiktokResult.onSuccess {
+                    com.example.engine.extractor.multi.MultiEngineCoordinator.recordSuccess("TikTok")
+                }.onFailure { err ->
+                    com.example.engine.extractor.multi.MultiEngineCoordinator.recordFailure(
+                        "TikTok",
+                        err.localizedMessage ?: "TikTok extraction failed"
+                    )
+                    com.example.util.ErrorDiagnosticsHelper.recordError("EXTRACTION", validUrl, err)
                 }
+                return@withContext tiktokResult
             }
 
             // 3. Instagram (Unified Instagram Media Engine: Video, Reels, Photo, Carousel, Audio)
