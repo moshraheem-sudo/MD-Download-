@@ -24,6 +24,10 @@ object MediaValidationEngine {
 
     private val probeClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .addNetworkInterceptor { chain ->
+                if (!SecurityGuard.isSafeNetworkUrl(chain.request().url.toString())) throw java.io.IOException("Unsafe media redirect")
+                chain.proceed(chain.request())
+            }
             .followRedirects(true)
             .followSslRedirects(true)
             .connectTimeout(10, TimeUnit.SECONDS)
@@ -172,8 +176,12 @@ object MediaValidationEngine {
                     )
                 }
 
-                val bytes = resp.body?.bytes() ?: ByteArray(0)
+                val bytes = resp.peekBody(4096).bytes()
                 val magicType = detectMagicBytesType(bytes)
+                val manifestText = if (magicType in setOf("HLS", "DASH")) String(bytes, Charsets.UTF_8) else ""
+                if (manifestText.contains("ContentProtection", true) || manifestText.contains("SAMPLE-AES", true) || manifestText.contains("skd://", true)) {
+                    return@use MediaValidationResult(false, detectedType = "DRM", reason = "DRM_PROTECTED")
+                }
                 if (magicType == "HTML" || magicType == "JSON") {
                     return@use MediaValidationResult(
                         isValid = false,
@@ -185,10 +193,10 @@ object MediaValidationEngine {
                 }
 
                 MediaValidationResult(
-                    isValid = true,
+                    isValid = magicType in setOf("MP4", "WEBM", "HLS", "DASH", "MP3", "OGG", "JPEG", "PNG", "WEBP"),
                     statusCode = resp.code,
                     contentType = ct,
-                    contentLength = cl,
+                    contentLength = if (resp.code == 206) cr.substringAfterLast('/', "").toLongOrNull() ?: -1L else cl,
                     supportsRange = supportsRange,
                     detectedType = magicType
                 )

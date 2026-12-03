@@ -2044,6 +2044,7 @@ object MediaExtractor {
                 formatsList.add(
                     MediaFormatOption(
                         formatId = "yt_thumb_jpg",
+                        isCoverOnly = true,
                         mediaType = MediaType.IMAGE,
                         label = "Video Thumbnail (HD JPG)",
                         resolutionOrQuality = "HD Cover",

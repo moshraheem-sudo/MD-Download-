@@ -100,7 +100,7 @@ class TikTokDeepFixV3Test {
         BrowserSessionManager.clearAllSessions(ctx)
 
         BrowserSessionManager.savePlatformLoginSession(ctx, "https://www.tiktok.com", "tiktok_user", "sid_tt=secret123")
-        assertTrue(BrowserSessionManager.isDomainLoggedIn("https://www.tiktok.com"))
+        assertFalse(BrowserSessionManager.isDomainLoggedIn("https://www.tiktok.com"))
         assertFalse(BrowserSessionManager.isDomainLoggedIn("https://www.instagram.com"))
         assertFalse(BrowserSessionManager.isDomainSessionExpired("https://www.tiktok.com"))
 
@@ -139,7 +139,8 @@ class TikTokDeepFixV3Test {
         assertEquals(MediaType.AUDIO, audio!!.mediaType)
 
         // When browser captures valid stream, TikTokMultiStrategyExtractor uses it seamlessly
-        BrowserMediaSnifferStore.recordCandidate(mp4!!)
+        val token = BrowserMediaSnifferStore.beginPage(pageUrl)
+        BrowserMediaSnifferStore.recordCandidate(mp4!!.copy(verified = true, navigationId = token))
         val res = MediaExtractor.extract(pageUrl)
         assertTrue(res.isSuccess)
         val meta = res.getOrThrow()

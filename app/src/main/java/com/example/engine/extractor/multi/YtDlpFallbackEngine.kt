@@ -71,7 +71,12 @@ object YtDlpFallbackEngine {
         else -> initStatus
     }
 
-    fun getVersionSummary(): String = runtimeVersion
+    fun getVersionSummary(): String = if (isRuntimeInitialized) runtimeVersion else "NOT_AVAILABLE"
+    fun cancel(processId: String) { YoutubeDL.getInstance().destroyProcessById(processId) }
+    fun javascriptRuntimeStatus(): String {
+        val dir = appContext?.applicationInfo?.nativeLibraryDir ?: return "NOT_CHECKED"
+        return if (File(dir, "libqjs.so").canExecute() || File(dir, "libdeno.so").canExecute()) "PACKAGED_NOT_PROBED" else "NOT_PACKAGED: full YouTube extraction may require a supported runtime/EJS"
+    }
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -99,7 +104,8 @@ object YtDlpFallbackEngine {
         targetUrl: String,
         sourceUrl: String,
         cookies: Map<String, String> = emptyMap(),
-        cookieDomain: String = ".tiktok.com"
+        cookieDomain: String = ".tiktok.com",
+        processId: String? = null
     ): Result<MediaMetadata> {
         val ctx = appContext
         if (ctx != null && !isRuntimeInitialized) {
@@ -113,14 +119,20 @@ object YtDlpFallbackEngine {
                     addOption("--dump-single-json")
                     addOption("--no-warnings")
                     addOption("--no-playlist")
+                    ctx?.applicationInfo?.nativeLibraryDir?.let { dir ->
+                        val qjs = File(dir, "libqjs.so")
+                        if (qjs.canExecute()) addOption("--js-runtimes", "quickjs:" + qjs.absolutePath)
+                    }
                     addOption("--user-agent", MediaSessionManager.MOBILE_UA)
-                    addOption("--referer", "https://www.tiktok.com/")
+                    addOption("--referer", sourceUrl)
+                    addOption("--socket-timeout", "12")
+                    addOption("--retries", "1")
                     if (cookies.isNotEmpty() && ctx != null) {
                         tempCookieFile = writeTempNetscapeCookieFile(ctx.cacheDir, cookieDomain, cookies)
                         tempCookieFile?.let { addOption("--cookies", it.absolutePath) }
                     }
                 }
-                val response = YoutubeDL.getInstance().execute(request, null, null)
+                val response = YoutubeDL.getInstance().execute(request, processId, null)
                 val out = response.out.orEmpty().trim()
                 if (out.startsWith("{")) {
                     return parseYtDlpJson(out, sourceUrl)
@@ -179,6 +191,7 @@ object YtDlpFallbackEngine {
     fun parseYtDlpJson(jsonStr: String, sourceUrl: String): Result<MediaMetadata> {
         return runCatching {
             val root = JSONObject(jsonStr)
+            require(!root.optBoolean("has_drm", false)) { "DRM_PROTECTED" }
             val title = root.optString("title").ifBlank { "Extracted Media" }
             val author = root.optString("uploader")
                 .ifBlank { root.optString("channel") }
@@ -191,6 +204,7 @@ object YtDlpFallbackEngine {
             if (formatsArr != null) {
                 for (i in 0 until formatsArr.length()) {
                     val f = formatsArr.optJSONObject(i) ?: continue
+                    if (f.optBoolean("has_drm", false)) continue
                     val streamUrl = f.optString("url").trim()
                     if (!streamUrl.startsWith("http", true)) continue
                     if (MediaValidationEngine.isWebpageShareUrl(streamUrl, sourceUrl)) continue
@@ -203,8 +217,9 @@ object YtDlpFallbackEngine {
                     val width = f.optInt("width", 0)
                     val height = f.optInt("height", 0)
                     val protocol = f.optString("protocol", "https").lowercase()
-                    val size = f.optLong("filesize", f.optLong("filesize_approx", 0L)).coerceAtLeast(1_000_000L)
+                    val size = f.optLong("filesize", f.optLong("filesize_approx", 0L)).coerceAtLeast(0L)
 
+                    if (!hasAudio && !hasVideo) continue
                     val mediaType = when {
                         !hasVideo && hasAudio -> MediaType.AUDIO
                         ext in setOf("jpg", "jpeg", "png", "webp") -> MediaType.IMAGE
@@ -252,7 +267,7 @@ object YtDlpFallbackEngine {
                         label = "Best Quality (${ext.uppercase()})",
                         resolutionOrQuality = "Best",
                         containerFormat = ext,
-                        estimatedSizeBytes = 12_000_000L,
+                        estimatedSizeBytes = root.optLong("filesize", 0L),
                         streamUrl = rootUrl,
                         hasAudio = true,
                         hasVideo = ext !in setOf("mp3", "m4a", "aac", "ogg")

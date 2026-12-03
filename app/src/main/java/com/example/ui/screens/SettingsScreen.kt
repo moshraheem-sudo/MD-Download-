@@ -93,7 +93,7 @@ fun SettingsScreen(
             .fillMaxSize()
             .padding(horizontal = 10.dp),
         contentPadding = PaddingValues(top = 0.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Title
         item {
@@ -251,7 +251,7 @@ fun SettingsScreen(
 
         // Section: Download Engine (Grouped & Compact)
         item {
-            SettingsSectionHeader(title = stringResource(R.string.section_engine))
+            SettingsSectionHeader(title = "التنزيلات")
         }
 
         item {
@@ -343,6 +343,7 @@ fun SettingsScreen(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
 
+                    SettingsSectionHeader(title = "المحركات الأصلية")
                     // Facebook Engine Toggle
                     CompactEngineSwitchRow(
                         title = stringResource(R.string.setting_facebook_engine),
@@ -379,6 +380,8 @@ fun SettingsScreen(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
 
+                    SettingsSectionHeader(title = "المتصفح والجلسات")
+                    TextButton(onClick = { viewModel.openInBrowser(com.example.util.BrowserSessionManager.getLastBrowserUrl(context).ifBlank { "https://www.tiktok.com/login" }) }) { Text("فتح المتصفح وإدارة الجلسات") }
                     // Browser Login Session Persistence Row
                     Row(
                         modifier = Modifier
@@ -595,7 +598,7 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "حالة yt-dlp المحلي: ${if (com.example.engine.extractor.multi.YtDlpFallbackEngine.isLocalYtDlpBinaryAvailable()) "متوفر" else "جسر Kotlin المدمج"}",
+                            text = "yt-dlp: " + com.example.engine.extractor.multi.YtDlpFallbackEngine.getStatusSummary() + " • " + com.example.engine.extractor.multi.YtDlpFallbackEngine.getVersionSummary(),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f)
@@ -777,78 +780,24 @@ fun SettingsScreen(
         }
 
         item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("about_card"),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(PurplePrimaryDark, CyanStream)
-                                )
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PlayArrow,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(10.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = stringResource(R.string.app_version),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Person,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.developer_credit),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+            Card(modifier = Modifier.fillMaxWidth().testTag("about_card"), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    androidx.compose.foundation.Image(painter = androidx.compose.ui.res.painterResource(R.drawable.ic_app_icon_art),
+                        contentDescription = "شعار IRQ Download", modifier = Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)))
+                    Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Text("إدارة وتنزيل الوسائط والتورنت", modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Text("الإصدار " + com.example.BuildConfig.VERSION_NAME,
+                        modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    Text("تصميم وتطوير:", textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Text("المهندس محمد شهيد الأعاجيبي", modifier = Modifier.fillMaxWidth().testTag("developer_credit"),
+                        style = MaterialTheme.typography.titleMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Rtl),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center, softWrap = true)
+                    Text("جميع الحقوق محفوظة © 2026", modifier = Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.bodySmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
         }

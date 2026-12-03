@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.BrowserSettingsUiFixTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-03T08:52:04.081Z" hostname="DESKTOP-01K8K54" time="8.112">
+  <properties/>
+  <testcase name="smallArabicSettingsShowFullDeveloperName" classname="com.example.BrowserSettingsUiFixTest" time="7.455"/>
+  <testcase name="browserHasToolbarDownloadAndNoFloatingButton" classname="com.example.BrowserSettingsUiFixTest" time="0.51"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

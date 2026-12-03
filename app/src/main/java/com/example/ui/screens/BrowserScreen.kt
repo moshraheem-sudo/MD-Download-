@@ -170,6 +170,8 @@ fun BrowserScreen(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
+    val intelligence = remember { com.example.ui.browser.BrowserMediaIntelligenceEngine(scope) }
+    val analysis by intelligence.state.collectAsState()
 
     LaunchedEffect(Unit) {
         BrowserSessionManager.init(context)
@@ -177,6 +179,7 @@ fun BrowserScreen(
 
     val currentUrl by viewModel.browserUrl.collectAsState()
     val detectedMediaList by viewModel.detectedMediaList.collectAsState()
+    val browserMedia by BrowserMediaSnifferStore.media.collectAsState()
 
     var urlInputText by remember(currentUrl) { mutableStateOf(currentUrl) }
     var activeTitle by remember { mutableStateOf("Built-in Browser") }
@@ -204,6 +207,15 @@ fun BrowserScreen(
     }
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            intelligence.close()
+            webViewRef?.let { BrowserWebViewEngine.release(it) }
+            webViewRef?.stopLoading()
+            webViewRef?.destroy()
+            if (!BrowserSessionManager.isSaveLoginEnabled) BrowserSessionManager.clearAllSessions(context)
+        }
+    }
     var webViewProgress by remember { mutableIntStateOf(0) }
     var showLiveWebView by remember { mutableStateOf(true) }
     var drmBlockedOnPage by remember { mutableStateOf(false) }
@@ -233,11 +245,17 @@ fun BrowserScreen(
             else -> "https://www.youtube.com/results?search_query=${URLEncoder.encode(trimmed, "UTF-8")}"
         }
 
+        if (!com.example.util.SecurityGuard.isSafeNetworkUrl(resolvedUrl)) return
         if (recordHistory && activeTargetUrl.isNotBlank() && activeTargetUrl != resolvedUrl) {
             backStack.add(activeTargetUrl)
             forwardStack.clear()
         }
 
+        BrowserMediaSnifferStore.beginPage(resolvedUrl, force = true)
+        extractedMeta = null
+        loadedPage = null
+        viewModel.clearDetectedMedia()
+        showDownloadSheet = false
         urlInputText = resolvedUrl
         activeTargetUrl = resolvedUrl
         drmBlockedOnPage = false
@@ -248,11 +266,14 @@ fun BrowserScreen(
             }
         }
 
+        if (showLiveWebView) return
+        val navigationToken = BrowserMediaSnifferStore.navigationId
         scope.launch {
             isPageLoading = true
 
             // 1. Fetch and parse real webpage HTML if it's a web URL
             val pageData = fetchAndParseRealWebPage(resolvedUrl)
+            if (!BrowserMediaSnifferStore.isCurrent(resolvedUrl, navigationToken)) return@launch
             loadedPage = pageData
             if (pageData != null && pageData.title.isNotBlank()) {
                 activeTitle = pageData.title
@@ -274,6 +295,7 @@ fun BrowserScreen(
             // 2. If it's a video page or has extractable media, extract full formats immediately
             if (isDirectMediaPage(resolvedUrl) || pageData?.sniffedStreamUrls?.isNotEmpty() == true) {
                 val res = MediaExtractor.extract(resolvedUrl)
+                if (!BrowserMediaSnifferStore.isCurrent(resolvedUrl, navigationToken)) return@launch
                 res.onSuccess { meta ->
                     extractedMeta = meta
                     activeTitle = meta.title
@@ -298,6 +320,7 @@ fun BrowserScreen(
             // Probe sniffed media streams if extractedMeta is null but streams were detected
             if (extractedMeta == null && pageData?.sniffedStreamUrls?.isNotEmpty() == true) {
                 val res = MediaExtractor.extract(resolvedUrl)
+                if (!BrowserMediaSnifferStore.isCurrent(resolvedUrl, navigationToken)) return@launch
                 res.onSuccess { meta ->
                     extractedMeta = meta
                     activeTitle = meta.title
@@ -320,29 +343,9 @@ fun BrowserScreen(
         navigateToPage(prev, recordHistory = false)
     }
 
-    val badgeCount = when {
-        extractedMeta != null -> extractedMeta!!.formats.count { !it.isCoverOnly }.coerceAtLeast(1)
-        loadedPage?.sniffedStreamUrls?.isNotEmpty() == true -> loadedPage!!.sniffedStreamUrls.size
-        detectedMediaList.isNotEmpty() -> detectedMediaList.size
-        else -> 0
-    }
-
-    val hasValidMedia = remember(extractedMeta, loadedPage, detectedMediaList) {
-        (extractedMeta?.formats?.any { !it.isCoverOnly } == true) ||
-            (loadedPage?.sniffedStreamUrls?.isNotEmpty() == true) ||
-            detectedMediaList.isNotEmpty()
-    }
-
-    val infiniteTransition = rememberInfiniteTransition(label = "fab_pulse")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.10f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse_scale"
-    )
+    val currentMedia = browserMedia.filter { it.pageUrl == activeTargetUrl }
+    val badgeCount = currentMedia.distinctBy { BrowserMediaSnifferStore.contentKey(it) }.size
+    val hasValidMedia = badgeCount > 0 && !drmBlockedOnPage
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -454,9 +457,15 @@ fun BrowserScreen(
                             }
                         }
 
+                        BadgedBox(badge = { if (badgeCount > 0) Badge { Text(badgeCount.toString()) } }) {
+                            IconButton(onClick = { showDownloadSheet = true }, modifier = Modifier.testTag("browser_download_btn")) {
+                                Icon(Icons.Default.Download, contentDescription = "تنزيل / إعادة تحليل الصفحة", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
                         IconButton(
                             onClick = {
                                 focusManager.clearFocus()
+                                webViewRef?.reload()
                                 navigateToPage(urlInputText, recordHistory = false)
                             },
                             modifier = Modifier
@@ -566,31 +575,7 @@ fun BrowserScreen(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFFFFB300),
-                        modifier = Modifier.clickable {
-                            showDownloadSheet = true
-                        }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Download,
-                                contentDescription = null,
-                                tint = Color.Black,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.browser_download_btn),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = Color.Black
-                            )
-                        }
-                    }
+
 
                     // Persistent Login Session Chip
                     Surface(
@@ -691,9 +676,15 @@ fun BrowserScreen(
                                     getCurrentPageUrl = { activeTargetUrl },
                                     getCurrentPageTitle = { activeTitle },
                                     onPageStarted = { startedUrl ->
+                                        extractedMeta = null
+                                        loadedPage = null
+                                        showDownloadSheet = false
+                                        drmBlockedOnPage = false
+                                        viewModel.clearDetectedMedia()
                                         isPageLoading = true
                                         urlInputText = startedUrl
                                         activeTargetUrl = startedUrl
+                                        intelligence.navigate(startedUrl, BrowserMediaSnifferStore.navigationId)
                                     },
                                     onPageFinished = { finishedUrl, pageTitle, loggedInNow ->
                                         isPageLoading = false
@@ -701,6 +692,8 @@ fun BrowserScreen(
                                         if (pageTitle.isNotBlank()) activeTitle = pageTitle
                                         urlInputText = finishedUrl
                                         activeTargetUrl = finishedUrl
+                                        intelligence.navigate(finishedUrl, BrowserMediaSnifferStore.navigationId, pageTitle)
+                                        intelligence.metadata(pageTitle, null)
                                         viewModel.syncDetectedMediaFromStore(finishedUrl)
                                         val pendingReturn = viewModel.pendingAuthReturnUrl.value
                                         if (!pendingReturn.isNullOrBlank() &&
@@ -719,12 +712,14 @@ fun BrowserScreen(
                                         }
                                     },
                                     onProgressChanged = { p -> webViewProgress = p },
-                                    onCandidateCaptured = {
-                                        viewModel.syncDetectedMediaFromStore(activeTargetUrl)
+                                    onCandidateCaptured = { candidate ->
+                                        intelligence.candidate(candidate, if (candidate.id.startsWith("network:")) "NETWORK" else "DOM")
                                     },
                                     onDrmDetected = {
                                         drmBlockedOnPage = true
-                                    }
+                                        intelligence.drm()
+                                    },
+                                    onMetadata = { title, poster -> intelligence.metadata(title, poster) }
                                 )
                                 webViewRef = this
                                 loadUrl(activeTargetUrl)
@@ -1277,506 +1272,60 @@ fun BrowserScreen(
             }
         }
 
-        // 4. SnapTube Floating Action Download Button (FAB)
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = 24.dp)
-        ) {
-            FloatingActionButton(
-                onClick = {
-                    if (hasValidMedia) {
-                        showDownloadSheet = true
-                    } else {
-                        webViewRef?.let { BrowserWebViewEngine.injectMediaDetector(it) }
-                        Toast.makeText(
-                            context,
-                            if (drmBlockedOnPage) "المحتوى محمي بـ DRM ولا يمكن تنزيله" else "جاري إعادة فحص الوسائط في الصفحة...",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                },
-                containerColor = if (hasValidMedia) Color(0xFFFFB300) else MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = if (hasValidMedia) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant,
-                shape = CircleShape,
-                modifier = Modifier
-                    .size(62.dp)
-                    .scale(if (hasValidMedia) pulseScale else 1f)
-                    .testTag("snaptube_download_fab")
-            ) {
-                BadgedBox(
-                    badge = {
-                        Badge(
-                            containerColor = Color(0xFFD32F2F),
-                            contentColor = Color.White
-                        ) {
-                            Text(
-                                text = badgeCount.toString(),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
-                            )
-                        }
-                    }
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Download,
-                        contentDescription = stringResource(R.string.browser_download_btn),
-                        modifier = Modifier.size(30.dp)
-                    )
-                }
-            }
-        }
     }
 
-    // 5. SnapTube Media Download Bottom Sheet
+    // Verified content groups and their actual formats.
     if (showDownloadSheet) {
-        val targetUrlForExtraction = activeTargetUrl.ifBlank { urlInputText }
-        var isExtractingSheet by remember(targetUrlForExtraction) { mutableStateOf(extractedMeta == null) }
-        var sheetMeta by remember(targetUrlForExtraction, extractedMeta) { mutableStateOf(extractedMeta) }
-
-        LaunchedEffect(targetUrlForExtraction) {
-            if (sheetMeta == null && targetUrlForExtraction.startsWith("http", true)) {
-                isExtractingSheet = true
-                val browserSnap = BrowserMediaSnifferStore.toMediaMetadata(
-                    pageUrl = targetUrlForExtraction,
-                    fallbackTitle = activeTitle
-                )
-                sheetMeta = browserSnap ?: MediaExtractor.extract(targetUrlForExtraction).getOrNull()
-                isExtractingSheet = false
-            } else {
-                isExtractingSheet = false
-            }
-        }
-
-        ModalBottomSheet(
-            onDismissRequest = { showDownloadSheet = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-                    .testTag("snaptube_bottom_sheet")
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFFFFB300)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Download,
-                            contentDescription = null,
-                            tint = Color.Black,
-                            modifier = Modifier.size(24.dp)
-                        )
+        ModalBottomSheet(onDismissRequest = { showDownloadSheet = false }, sheetState = sheetState) {
+            LazyColumn(modifier = Modifier.fillMaxWidth().testTag("snaptube_bottom_sheet"),
+                contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item {
+                    Text(analysis.title.ifBlank { activeTitle }, style = MaterialTheme.typography.titleMedium)
+                    Text(analysis.page.platform + " • " + "الوسائط: $badgeCount")
+                    analysis.thumbnail?.let { thumbnail ->
+                        AsyncImage(model = thumbnail, contentDescription = "صورة الغلاف — ليست فيديو",
+                            modifier = Modifier.fillMaxWidth().height(140.dp), contentScale = ContentScale.Fit)
+                        Text("الغلاف", style = MaterialTheme.typography.labelSmall)
                     }
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = sheetMeta?.title?.ifBlank { activeTitle } ?: activeTitle.ifBlank { stringResource(R.string.browser_download_dialog_title) },
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = targetUrlForExtraction,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    if (isExtractingSheet) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            color = Color(0xFFFFB300),
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                    }
-
-                    IconButton(onClick = { showDownloadSheet = false }) {
-                        Icon(Icons.Default.Close, contentDescription = "Close")
-                    }
+                    if (analysis.analyzing) { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()); Text("جاري البحث والتحقق من الوسائط…") }
+                    OutlinedButton(enabled = !analysis.analyzing && !drmBlockedOnPage, onClick = {
+                        webViewRef?.let { BrowserWebViewEngine.injectMediaDetector(it) }
+                        intelligence.analyze(force = true)
+                    }) { Text("إعادة تحليل الصفحة") }
+                    OutlinedButton(onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Browser Media Extraction Diagnostics", intelligence.diagnostics()))
+                        Toast.makeText(context, "تم نسخ تقرير التشخيص دون بيانات الجلسة", Toast.LENGTH_SHORT).show()
+                    }) { Text("نسخ تقرير التشخيص") }
+                    if (drmBlockedOnPage) Text("المحتوى محمي بـ DRM ولا يمكن تنزيله")
+                    else if (!analysis.analyzing && analysis.error != "OK") Text(
+                        if (analysis.thumbnail != null) "استخراج الفيديو غير مكتمل؛ الغلاف وحده ليس نتيجة فيديو." else "لم يُعثر على وسائط متحقق منها. شغّل المحتوى أو سجل الدخول ثم أعد التحليل.")
                 }
-
-                // Media summary counts + Re-detect button
-                val vCount = sheetMeta?.formats?.count { it.mediaType == MediaType.VIDEO } ?: detectedMediaList.count { it.mimeType.startsWith("video") }
-                val aCount = sheetMeta?.formats?.count { it.mediaType == MediaType.AUDIO } ?: detectedMediaList.count { it.mimeType.startsWith("audio") }
-                val iCount = sheetMeta?.formats?.count { it.mediaType == MediaType.IMAGE && !it.isCoverOnly } ?: detectedMediaList.count { it.mimeType.startsWith("image") }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "فيديو: $vCount  •  صوت: $aCount  •  صور: $iCount",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            webViewRef?.let { BrowserWebViewEngine.injectMediaDetector(it) }
-                            scope.launch {
-                                isExtractingSheet = true
-                                val res = MediaExtractor.extract(targetUrlForExtraction)
-                                sheetMeta = res.getOrNull() ?: BrowserMediaSnifferStore.toMediaMetadata(
-                                    pageUrl = targetUrlForExtraction,
-                                    fallbackTitle = activeTitle
-                                )
-                                isExtractingSheet = false
-                            }
-                        },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("إعادة اكتشاف الوسائط", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Organized Quality Selection (1080p, 720p, 480p, 360p, 240p, 120p + Audio MP3/M4A)
-                var selectedMediaTab by remember { mutableIntStateOf(0) } // 0: Video MP4, 1: Audio MP3/M4A
-                var selectedQualityCode by remember { mutableStateOf("720p") }
-
-                // Video / Audio Segmented Switcher
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Surface(
-                        onClick = {
-                            selectedMediaTab = 0
-                            if (selectedQualityCode.contains("kbps")) {
-                                selectedQualityCode = "720p"
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("opt_video_hd"),
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (selectedMediaTab == 0) MaterialTheme.colorScheme.primary else Color.Transparent
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(vertical = 8.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Videocam,
-                                contentDescription = null,
-                                tint = if (selectedMediaTab == 0) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.type_video),
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = if (selectedMediaTab == 0) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Surface(
-                        onClick = {
-                            selectedMediaTab = 1
-                            selectedQualityCode = "320kbps"
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("opt_audio_mp3"),
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (selectedMediaTab == 1) MaterialTheme.colorScheme.primary else Color.Transparent
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(vertical = 8.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Audiotrack,
-                                contentDescription = null,
-                                tint = if (selectedMediaTab == 1) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.type_audio),
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = if (selectedMediaTab == 1) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Text(
-                    text = stringResource(R.string.select_quality),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.primary
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Build quality items (1080p, 720p, 480p, 360p, 240p, 120p for Video; 320kbps MP3, 128kbps M4A for Audio)
-                data class BrowserQualityChip(
-                    val code: String,
-                    val badge: String,
-                    val subtitle: String,
-                    val tagName: String
-                )
-
-                val videoQualities = listOf(
-                    BrowserQualityChip("1080p", "FHD", "Full HD MP4 • ~42 MB", "opt_video_1080p"),
-                    BrowserQualityChip("720p", "HD", "High HD MP4 • ~22 MB", "opt_video_720p"),
-                    BrowserQualityChip("480p", "SD", "Standard MP4 • ~12 MB", "opt_video_sd"),
-                    BrowserQualityChip("360p", "MED", "Medium MP4 • ~8 MB", "opt_video_360p"),
-                    BrowserQualityChip("240p", "LOW", "Fast MP4 • ~5 MB", "opt_video_240p"),
-                    BrowserQualityChip("120p", "ECO", "Data Saver MP4 • ~2.5 MB", "opt_video_120p")
-                )
-
-                val audioQualities = listOf(
-                    BrowserQualityChip("320kbps", "MP3", "HQ Audio • ~5 MB", "opt_audio_320"),
-                    BrowserQualityChip("128kbps", "M4A", "Fast Audio • ~3 MB", "opt_audio_128")
-                )
-
-                val activeQualities = if (selectedMediaTab == 0) videoQualities else audioQualities
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    activeQualities.chunked(2).forEach { rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            rowItems.forEach { qItem ->
-                                val isSelected = selectedQualityCode == qItem.code
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                                    },
-                                    border = BorderStroke(
-                                        width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable { selectedQualityCode = qItem.code }
-                                        .testTag(qItem.tagName)
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            RadioButton(
-                                                selected = isSelected,
-                                                onClick = { selectedQualityCode = qItem.code },
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = qItem.code,
-                                                style = MaterialTheme.typography.bodySmall.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 12.sp
-                                                ),
-                                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = if (qItem.badge.isNotBlank()) "${qItem.subtitle} • ${qItem.badge}" else qItem.subtitle,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                            if (rowItems.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
+                currentMedia.groupBy { BrowserMediaSnifferStore.contentKey(it) }.forEach { (_, formats) ->
+                    item { Text(formats.first().title, fontWeight = FontWeight.Bold) }
+                    items(formats.sortedBy { it.mediaType.ordinal }, key = { it.streamUrl }) { format ->
+                        val audio = formats.firstOrNull { it.mediaType == MediaType.AUDIO && it.containerFormat in listOf("m4a", "mp4") &&
+                            (it.audioCodec == null || it.audioCodec.startsWith("mp4a")) }
+                        val pairedAudio = if (format.hasVideo && !format.hasAudio && format.containerFormat == "mp4") audio?.streamUrl else null
+                        val canDownload = format.containerFormat != "mpd" && !drmBlockedOnPage
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(format.kind.name + " • " + format.qualityLabel + " • " + format.containerFormat.uppercase())
+                                Text(if (format.estimatedSizeBytes > 0) FormatUtils.formatBytes(format.estimatedSizeBytes) else "الحجم غير متوفر")
+                                if (format.hasVideo && !format.hasAudio) Text(if (pairedAudio != null) "سيُدمج الصوت المتاح مع الفيديو" else "مسار فيديو فقط؛ لا يوجد صوت متوافق للدمج")
+                                if (!canDownload) Text("قائمة DASH: استخدم إعادة التحليل لاستخراج مسارات قابلة للتنزيل")
+                                Button(enabled = canDownload, onClick = {
+                                    viewModel.queueDirectDownload(title = format.title, sourceUrl = format.pageUrl,
+                                        streamUrl = format.streamUrl, mediaType = format.mediaType,
+                                        quality = format.qualityLabel, containerFormat = format.containerFormat,
+                                        thumbnailUrl = format.thumbnailUrl, estimatedSizeBytes = format.estimatedSizeBytes,
+                                        audioStreamUrl = pairedAudio)
+                                    showDownloadSheet = false
+                                }) { Text("بدء التنزيل") }
                             }
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Multiple Download Methods Selector (اختيار طريقة التحميل)
-                var selectedDownloadMethod by remember { mutableIntStateOf(0) } // 0: Direct CDN, 1: Smart Multi-Source, 2: Sniffer Stream
-                val methodLabels = listOf(
-                    "1. مباشر سريع (CDN)",
-                    "2. استخراج ذكي شامل",
-                    "3. التقاط البث الفوري"
-                )
-
-                Text(
-                    text = "طريقة التحميل (Download Method):",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    methodLabels.forEachIndexed { idx, label ->
-                        val isMethodSelected = selectedDownloadMethod == idx
-                        Surface(
-                            onClick = { selectedDownloadMethod = idx },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isMethodSelected) Color(0xFFFFB300).copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                            border = BorderStroke(
-                                width = if (isMethodSelected) 1.5.dp else 1.dp,
-                                color = if (isMethodSelected) Color(0xFFFFB300) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
-                            )
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = if (isMethodSelected) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = 10.sp
-                                ),
-                                color = if (isMethodSelected) Color(0xFFFFB300) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Button(
-                    onClick = {
-                        val isAudio = selectedMediaTab == 1
-                        val resolvedTitle = sheetMeta?.title?.ifBlank { activeTitle } ?: activeTitle.ifBlank { "Media Download" }
-                        val formats = sheetMeta?.formats.orEmpty()
-                        val digits = Regex("(\\d{3,4})").find(selectedQualityCode)?.groupValues?.get(1) ?: "720"
-                        val sniffedDirect = loadedPage?.sniffedStreamUrls?.firstOrNull()
-                            ?: detectedMediaList.firstOrNull { it.pageUrl == targetUrlForExtraction }?.streamUrl
-                            ?: detectedMediaList.firstOrNull()?.streamUrl
-
-                        if (selectedDownloadMethod == 2 && !sniffedDirect.isNullOrBlank()) {
-                            // Method 3: Instant Sniffed Stream Capture
-                            viewModel.queueDirectDownload(
-                                title = resolvedTitle,
-                                sourceUrl = targetUrlForExtraction,
-                                streamUrl = sniffedDirect,
-                                mediaType = if (isAudio) MediaType.AUDIO else MediaType.VIDEO,
-                                quality = selectedQualityCode,
-                                containerFormat = if (isAudio) "mp3" else "mp4",
-                                thumbnailUrl = sheetMeta?.thumbnailUrl ?: loadedPage?.heroImageUrl,
-                                estimatedSizeBytes = if (isAudio) 4_500_000L else 20_000_000L
-                            )
-                        } else if (selectedDownloadMethod == 0 && formats.isNotEmpty()) {
-                            // Method 1: Direct Format Stream (prefer non-cloud direct CDN if available)
-                            val matchingFormats = if (isAudio) {
-                                formats.filter { it.mediaType == MediaType.AUDIO }
-                            } else {
-                                formats.filter { it.mediaType == MediaType.VIDEO }
-                            }
-                            val chosenFormat = matchingFormats.firstOrNull {
-                                !it.streamUrl.contains("loader.to", true) &&
-                                    (it.resolutionOrQuality.contains(digits, ignoreCase = true) ||
-                                        it.label.contains(digits, ignoreCase = true))
-                            } ?: matchingFormats.firstOrNull { !it.streamUrl.contains("loader.to", true) }
-                                ?: matchingFormats.firstOrNull {
-                                    it.resolutionOrQuality.contains(digits, ignoreCase = true) ||
-                                        it.label.contains(digits, ignoreCase = true)
-                                } ?: matchingFormats.firstOrNull() ?: formats.first()
-
-                            val finalStreamUrl = if (chosenFormat.streamUrl.contains("loader.to", true) && !sniffedDirect.isNullOrBlank()) {
-                                sniffedDirect
-                            } else {
-                                chosenFormat.streamUrl
-                            }
-
-                            viewModel.queueDirectDownload(
-                                title = resolvedTitle,
-                                sourceUrl = targetUrlForExtraction,
-                                streamUrl = finalStreamUrl,
-                                mediaType = if (isAudio) MediaType.AUDIO else chosenFormat.mediaType,
-                                quality = chosenFormat.resolutionOrQuality,
-                                containerFormat = if (isAudio && chosenFormat.containerFormat == "mp4") "mp3" else chosenFormat.containerFormat,
-                                thumbnailUrl = sheetMeta?.thumbnailUrl ?: loadedPage?.heroImageUrl,
-                                estimatedSizeBytes = chosenFormat.estimatedSizeBytes
-                            )
-                        } else {
-                            // Method 2 (or fallback): Smart Multi-Source Re-extraction & Download
-                            val downloadTarget = targetUrlForExtraction.ifBlank {
-                                urlInputText
-                            }
-                            viewModel.extractAndDownloadFromBrowserWithQuality(
-                                pageUrl = downloadTarget,
-                                fallbackTitle = resolvedTitle,
-                                preferredQuality = selectedQualityCode,
-                                isAudio = isAudio
-                            )
-                        }
-
-                        showDownloadSheet = false
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.status_downloading) + " ($selectedQualityCode): " + resolvedTitle.take(28),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("confirm_download_btn"),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFFFB300),
-                        contentColor = Color.Black
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Download,
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = stringResource(R.string.btn_start_download) + " ($selectedQualityCode)",
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
@@ -2019,81 +1568,28 @@ fun BrowserScreen(
                 }
 
                 items(platformStates) { pState ->
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                        border = BorderStroke(
-                            1.dp,
-                            if (pState.isLoggedIn) Color(0xFF10B981).copy(alpha = 0.6f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = pState.name,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = if (pState.isLoggedIn) {
-                                        pState.accountHint.ifBlank { stringResource(R.string.browser_session_saved_badge) }
-                                    } else {
-                                        stringResource(R.string.browser_session_not_logged_in)
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (pState.isLoggedIn) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.AccountCircle, contentDescription = pState.name)
+                                Text(pState.name, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
                             }
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (pState.isLoggedIn) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            BrowserSessionManager.logoutPlatformSession(context, pState.domain)
-                                            sessionRefreshTick++
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                        shape = RoundedCornerShape(8.dp)
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.browser_logout_btn),
-                                            style = MaterialTheme.typography.labelSmall
-                                        )
-                                    }
-                                } else {
-                                    Button(
-                                        onClick = {
-                                            BrowserSessionManager.savePlatformLoginSession(
-                                                context = context,
-                                                platformOrUrl = pState.loginUrl,
-                                                accountIdentifier = "حساب ${pState.name}"
-                                            )
-                                            sessionRefreshTick++
-                                            Toast.makeText(
-                                                context,
-                                                context.getString(R.string.toast_session_saved),
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                        shape = RoundedCornerShape(8.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = Color(0xFFFFB300),
-                                            contentColor = Color.Black
-                                        )
-                                    ) {
-                                        Text(
-                                            text = "حفظ الدخول",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
-                                        )
-                                    }
-                                }
-                            }
+                            Text(pState.status.label)
+                            if (pState.id == "youtube") Text("قد ترفض Google تسجيل الدخول داخل WebView. جلسة المتصفح الخارجي لا تنتقل تلقائياً إلى التطبيق.")
+                            Button(onClick = {
+                                showLoginSessionSheet = false
+                                navigateToPage(pState.loginUrl)
+                            }) { Text("فتح وتسجيل الدخول") }
+                            OutlinedButton(onClick = { showLoginSessionSheet = false; navigateToPage("https://www." + pState.domain) }) { Text("فتح الموقع") }
+                            OutlinedButton(onClick = {
+                                BrowserSessionManager.syncFromWebKitCookieManager(context, "https://www." + pState.domain)
+                                sessionRefreshTick++
+                            }) { Text("إعادة التحقق من الجلسة") }
+                            OutlinedButton(onClick = {
+                                BrowserSessionManager.logoutPlatformSession(context, pState.domain)
+                                sessionRefreshTick++
+                                Toast.makeText(context, "تم مسح الكوكيز المتاحة؛ لإلغاء جميع جلسات الحساب استخدم إعدادات الموقع الرسمية", Toast.LENGTH_LONG).show()
+                            }) { Text("تسجيل الخروج / مسح الجلسة المتاحة") }
                         }
                     }
                 }

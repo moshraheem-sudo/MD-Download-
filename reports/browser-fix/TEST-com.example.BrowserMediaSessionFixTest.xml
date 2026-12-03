@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.BrowserMediaSessionFixTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-03T08:52:13.475Z" hostname="DESKTOP-01K8K54" time="2.706">
+  <properties/>
+  <testcase name="intentFallbackRequiresSafeHttps" classname="com.example.BrowserMediaSessionFixTest" time="2.325"/>
+  <testcase name="qualitiesAndAudioCountAsOneAndDuplicatesDoNotGrow" classname="com.example.BrowserMediaSessionFixTest" time="0.032"/>
+  <testcase name="fragmentsCoversAdsAndBlobNeverCount" classname="com.example.BrowserMediaSessionFixTest" time="0.029"/>
+  <testcase name="spaTikTokPagesDoNotAccumulate" classname="com.example.BrowserMediaSessionFixTest" time="0.024"/>
+  <testcase name="drmRemovesAlreadyDetectedMedia" classname="com.example.BrowserMediaSessionFixTest" time="0.026"/>
+  <testcase name="emptyYoutubeAndUnverifiedRequestsHaveNoBadge" classname="com.example.BrowserMediaSessionFixTest" time="0.024"/>
+  <testcase name="cookiesDoNotProveAuthenticationOrLeakToLookalikeHosts" classname="com.example.BrowserMediaSessionFixTest" time="0.061"/>
+  <testcase name="navigationAndSameUrlReloadRejectLateResults" classname="com.example.BrowserMediaSessionFixTest" time="0.029"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.TorrentFeatureTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-03T08:52:17.264Z" hostname="DESKTOP-01K8K54" time="3.595">
+  <properties/>
+  <testcase name="testTorrentSettingsFeatureFlagAndMimeClassification" classname="com.example.TorrentFeatureTest" time="2.128"/>
+  <testcase name="testRoomMigration1To2PreservesExistingDownloadsAndAddsTorrentTables" classname="com.example.TorrentFeatureTest" time="0.926"/>
+  <testcase name="testLegacyTorrentMigrationAdapterMigratesLegacyTasksSafely" classname="com.example.TorrentFeatureTest" time="0.298"/>
+  <testcase name="publicFallbackTrackersAreAddedOnlyForKnownPublicTorrents" classname="com.example.TorrentFeatureTest" time="0.032"/>
+  <testcase name="testLegalTorrentPreviewCorruptHandlingAndPathTraversalBlock" classname="com.example.TorrentFeatureTest" time="0.059"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -69,6 +69,7 @@ android {
     unitTests {
       isIncludeAndroidResources = true
       all {
+        it.forkEvery = 1
         if (System.getProperty("os.name").lowercase().contains("win")) {
           val dllOut = layout.buildDirectory.file("jni-win/libtorrent4j.dll").get().asFile
           if (!dllOut.exists()) {

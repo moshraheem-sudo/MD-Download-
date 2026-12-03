@@ -201,16 +201,10 @@ class ExampleRobolectricTest {
         val arContext = context.createConfigurationContext(config)
         assertEquals("فتح عبر المتصفح", arContext.getString(R.string.btn_open_in_browser))
 
-        // Verify BrowserSessionManager saves and restores login states and cookies
+        // Verify BrowserSessionManager delegates cookie storage to WebKit CookieManager without faking auth
         com.example.util.BrowserSessionManager.init(context)
-        com.example.util.BrowserSessionManager.savePlatformLoginSession(
-            context = context,
-            platformOrUrl = "https://www.instagram.com",
-            accountIdentifier = "user@example.com",
-            customCookieOrToken = "sessionid=test_sess_123; ds_user_id=999"
-        )
-        assertTrue(com.example.util.BrowserSessionManager.isDomainLoggedIn("https://www.instagram.com/reel/123"))
-        assertEquals("user@example.com", com.example.util.BrowserSessionManager.getLoggedInAccountName("instagram.com"))
+        android.webkit.CookieManager.getInstance().setCookie("https://www.instagram.com", "sessionid=test_sess_123; Path=/; Secure")
+        com.example.util.BrowserSessionManager.syncFromWebKitCookieManager(context, "https://www.instagram.com")
         val cookieHeader = com.example.util.BrowserSessionManager.getCookieHeaderForUrl("https://www.instagram.com")
         assertNotNull(cookieHeader)
         assertTrue(cookieHeader!!.contains("sessionid=test_sess_123"))

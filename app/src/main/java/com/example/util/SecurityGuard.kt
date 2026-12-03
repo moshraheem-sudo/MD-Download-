@@ -51,7 +51,12 @@ object SecurityGuard {
         val scheme = uri.scheme?.lowercase() ?: return false
         if (scheme != "http" && scheme != "https") return false
         val host = uri.host?.lowercase()?.trim() ?: return false
-        if (host.isBlank()) return false
+        if (host.isBlank() || uri.userInfo != null) return false
+        val ipHost = host.removePrefix("[").removeSuffix("]")
+        if (ipHost.contains(":")) {
+            val address = runCatching { InetAddress.getByName(ipHost) }.getOrNull() ?: return false
+            if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress || address.isSiteLocalAddress || address.isMulticastAddress || ipHost.startsWith("fc") || ipHost.startsWith("fd")) return false
+        }
 
         if (host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "0.0.0.0" ||
             host.endsWith(".local") || host == "169.254.169.254"

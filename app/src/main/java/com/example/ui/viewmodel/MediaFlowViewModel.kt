@@ -475,6 +475,7 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun syncDetectedMediaFromStore(pageUrl: String, mediaIdHint: String = "") {
+        _detectedMediaList.value = emptyList()
         val valid = BrowserMediaSnifferStore.getValidMediaForPage(pageUrl, mediaIdHint)
         for (c in valid) {
             addDetectedMedia(
@@ -509,13 +510,14 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
         quality: String = "HD",
         containerFormat: String = "mp4",
         thumbnailUrl: String? = null,
-        estimatedSizeBytes: Long = 15_000_000L
+        estimatedSizeBytes: Long = 15_000_000L,
+        audioStreamUrl: String? = null
     ) {
         viewModelScope.launch {
             val downloadItem = MediaDownload(
                 title = title.ifBlank { "Media Download" },
                 sourceUrl = sourceUrl,
-                downloadUrl = streamUrl,
+                downloadUrl = if (audioStreamUrl.isNullOrBlank()) streamUrl else streamUrl + com.example.engine.downloader.MediaMuxerHelper.MUX_SEPARATOR + audioStreamUrl,
                 mediaType = mediaType,
                 quality = quality,
                 containerFormat = containerFormat,

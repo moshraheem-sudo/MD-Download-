@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.TorrentScreenUiTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-03T08:52:21.957Z" hostname="DESKTOP-01K8K54" time="4.532">
+  <properties/>
+  <testcase name="startDownloadButtonRemainsVisibleWith100FilesExpanded" classname="com.example.TorrentScreenUiTest" time="4.056"/>
+  <testcase name="supportedPlatformsGridDisplaysAll20TilesAndCollapses" classname="com.example.TorrentScreenUiTest" time="0.167"/>
+  <testcase name="startDownloadButtonRemainsVisibleWith23FilesCollapsedAndExpanded" classname="com.example.TorrentScreenUiTest" time="0.087"/>
+  <testcase name="navBarDisplaysAllFiveDestinationsIncludingTorrent" classname="com.example.TorrentScreenUiTest" time="0.087"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
