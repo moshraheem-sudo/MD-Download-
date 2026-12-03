@@ -81,6 +81,8 @@ import com.example.ui.viewmodel.AppNavScreen
 import com.example.ui.viewmodel.MediaFlowViewModel
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Login
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.RadioButton
@@ -104,6 +106,7 @@ fun HomeScreen(
     val urlInput by viewModel.urlInput.collectAsState()
     val isAnalyzing by viewModel.isAnalyzing.collectAsState()
     val analysisError by viewModel.analysisError.collectAsState()
+    val analysisFailureInfo by viewModel.analysisFailureInfo.collectAsState()
 
     val analysisMeta by viewModel.analysisMetadata.collectAsState()
     val playlistMeta by viewModel.playlistMetadata.collectAsState()
@@ -528,39 +531,99 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
+                                analysisFailureInfo?.let { info ->
+                                    Text(
+                                        text = "${info.platform} • ${info.errorCode.name}",
+                                        color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                }
                                 Text(
                                     text = analysisError ?: "",
                                     color = MaterialTheme.colorScheme.error,
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
-                                OutlinedButton(
-                                    onClick = {
-                                        val report = com.example.util.ErrorDiagnosticsHelper.formatExtractionBugReport(
-                                            url = urlInput,
-                                            errorMessage = analysisError.orEmpty()
-                                        )
-                                        com.example.util.ErrorDiagnosticsHelper.copyReportToClipboard(
-                                            context,
-                                            "IRQ Download Extraction Bug Report",
-                                            report
-                                        )
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(38.dp),
-                                    shape = RoundedCornerShape(8.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ContentCopy,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "نسخ تفاصيل الخلل",
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
+                                    OutlinedButton(
+                                        onClick = { viewModel.analyzeUrl(urlInput) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(38.dp),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Refresh,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "إعادة المحاولة",
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val diag = analysisFailureInfo?.diagnosticReport?.takeIf { it.isNotBlank() }
+                                                ?: com.example.util.ErrorDiagnosticsHelper.formatExtractionBugReport(
+                                                    url = urlInput,
+                                                    errorMessage = analysisError.orEmpty()
+                                                )
+                                            com.example.util.ErrorDiagnosticsHelper.copyReportToClipboard(
+                                                context,
+                                                "IRQ Download Extraction Bug Report",
+                                                diag
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(38.dp),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ContentCopy,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "نسخ التقرير",
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                }
+                                if (analysisFailureInfo?.loginRequired == true) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Button(
+                                        onClick = {
+                                            val target = if (urlInput.isNotBlank()) urlInput else "https://www.tiktok.com"
+                                            viewModel.openInBrowserForAuth(target)
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(40.dp),
+                                        shape = RoundedCornerShape(8.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFF10B981),
+                                            contentColor = Color.White
+                                        )
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Login,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "تسجيل الدخول عبر المتصفح والعودة للمنشور",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                    }
                                 }
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Button(

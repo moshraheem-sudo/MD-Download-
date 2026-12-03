@@ -3,6 +3,7 @@ package com.example.util
 import android.content.Context
 import android.content.SharedPreferences
 import android.webkit.CookieManager
+import android.webkit.WebStorage
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -247,11 +248,77 @@ object BrowserSessionManager {
         persistToPrefs()
     }
 
+    private val authCookieKeys = setOf(
+        "sessionid", "sessionid_ss", "sid_tt", "uid_tt", "ds_user_id",
+        "c_user", "xs", "auth_token", "ct0", "sid", "sapisid", "login_info",
+        "session_active"
+    )
+    private val expiredDomains = ConcurrentHashMap.newKeySet<String>()
+    private const val SESSION_MAX_AGE_MS = 14L * 24L * 60L * 60L * 1000L
+
+    fun syncFromWebKitCookieManager(context: Context, url: String): Boolean {
+        if (!isSaveLoginEnabled || !url.startsWith("http", true)) return false
+        init(context)
+        val domain = normalizeDomain(url)
+        if (domain.isBlank()) return false
+
+        val rawCookieHeader = runCatching { CookieManager.getInstance()?.getCookie(url) }.getOrNull().orEmpty()
+        if (rawCookieHeader.isBlank()) return false
+
+        val map = domainCookieStore.getOrPut(domain) { ConcurrentHashMap() }
+        var hasAuthCookie = false
+        rawCookieHeader.split(";").forEach { part ->
+            val trimmed = part.trim()
+            val eq = trimmed.indexOf('=')
+            if (eq > 0) {
+                val k = trimmed.substring(0, eq).trim()
+                val v = trimmed.substring(eq + 1).trim()
+                if (k.isNotBlank() && v.isNotBlank() && !v.equals("deleted", true)) {
+                    map[k] = v
+                    if (k.lowercase() in authCookieKeys) {
+                        hasAuthCookie = true
+                    }
+                }
+            }
+        }
+        if (hasAuthCookie) {
+            map["saved_at"] = System.currentTimeMillis().toString()
+            expiredDomains.remove(domain)
+            loggedInAccounts.putIfAbsent(domain, "جلسة مسجلة ($domain)")
+        }
+        persistToPrefs()
+        return hasAuthCookie
+    }
+
+    fun getCookieMapForDomain(urlOrDomain: String): Map<String, String> {
+        if (!isSaveLoginEnabled) return emptyMap()
+        val domain = normalizeDomain(urlOrDomain)
+        val stored = domainCookieStore[domain]?.toMap().orEmpty()
+        return stored.filterKeys { it != "saved_at" && it != "account_user" && it != "session_active" }
+    }
+
+    fun markDomainSessionExpired(context: Context, urlOrDomain: String) {
+        init(context)
+        val domain = normalizeDomain(urlOrDomain)
+        if (domain.isNotBlank()) {
+            expiredDomains.add(domain)
+        }
+    }
+
+    fun isDomainSessionExpired(urlOrDomain: String): Boolean {
+        val domain = normalizeDomain(urlOrDomain)
+        if (domain in expiredDomains) return true
+        val cookies = domainCookieStore[domain] ?: return false
+        val savedAt = cookies["saved_at"]?.toLongOrNull() ?: return false
+        return (System.currentTimeMillis() - savedAt) > SESSION_MAX_AGE_MS
+    }
+
     fun logoutPlatformSession(context: Context, platformOrUrl: String) {
         init(context)
         val domain = normalizeDomain(platformOrUrl)
         loggedInAccounts.remove(domain)
         domainCookieStore.remove(domain)
+        expiredDomains.remove(domain)
         persistToPrefs()
     }
 
@@ -259,9 +326,11 @@ object BrowserSessionManager {
         init(context)
         loggedInAccounts.clear()
         domainCookieStore.clear()
+        expiredDomains.clear()
         runCatching {
             CookieManager.getInstance()?.removeAllCookies(null)
             CookieManager.getInstance()?.flush()
+            WebStorage.getInstance().deleteAllData()
         }
         persistToPrefs()
     }
@@ -291,14 +360,10 @@ object BrowserSessionManager {
 
     fun isDomainLoggedIn(urlOrDomain: String): Boolean {
         val domain = normalizeDomain(urlOrDomain)
+        if (domain in expiredDomains) return false
         if (loggedInAccounts.containsKey(domain)) return true
         val cookies = domainCookieStore[domain] ?: return false
-        return cookies.containsKey("sessionid") ||
-            cookies.containsKey("c_user") ||
-            cookies.containsKey("SID") ||
-            cookies.containsKey("LOGIN_INFO") ||
-            cookies.containsKey("auth_token") ||
-            cookies.containsKey("session_active")
+        return cookies.keys.any { it.lowercase() in authCookieKeys }
     }
 
     fun getLoggedInAccountName(urlOrDomain: String): String? {
@@ -308,9 +373,11 @@ object BrowserSessionManager {
 
     fun getSupportedPlatformStates(): List<PlatformLoginState> {
         val platforms = listOf(
-            Triple("youtube", "YouTube / Google", "https://m.youtube.com"),
-            Triple("tiktok", "TikTok", "https://www.tiktok.com"),
-            Triple("instagram", "Instagram", "https://www.instagram.com")
+            Triple("tiktok", "TikTok", "https://www.tiktok.com/login"),
+            Triple("instagram", "Instagram", "https://www.instagram.com/accounts/login/"),
+            Triple("facebook", "Facebook", "https://m.facebook.com/login/"),
+            Triple("x", "X (Twitter)", "https://x.com/i/flow/login"),
+            Triple("youtube", "YouTube / Google", "https://m.youtube.com")
         )
         return platforms.map { (id, name, url) ->
             val domain = normalizeDomain(url)

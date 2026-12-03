@@ -1,9 +1,13 @@
 package com.example.engine.extractor.multi
 
+import android.content.Context
+import android.os.Build
 import com.example.data.model.MediaFormatOption
 import com.example.data.model.MediaMetadata
 import com.example.data.model.MediaType
 import com.example.util.SecurityGuard
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -11,13 +15,63 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
- * Level-2 Fallback Extraction Engine (yt-dlp JSON bridge + pure-Kotlin HTML/JSON rehydration).
- * Avoids bundling heavy non-16KB-aligned Python runtimes while supporting yt-dlp JSON parsing
- * and direct extraction for TikTok (video, audio, photo mode), YouTube, Instagram, and OpenGraph.
+ * Level-2 Universal Fallback Extraction Engine:
+ *  - Embedded Python + yt-dlp runtime via io.github.junkfood02.youtubedl-android:library:0.18.1
+ *  - Local yt-dlp binary bridge (when running on host/Termux)
+ *  - Pure-Kotlin yt-dlp JSON & TikTok HTML/JSON rehydration parser
  */
 object YtDlpFallbackEngine {
 
-    const val ENGINE_VERSION = "2026.12-kotlin-ytdlp-bridge"
+    const val ENGINE_VERSION = "2026.12-youtubedl-android-0.18.1"
+
+    @Volatile
+    private var appContext: Context? = null
+
+    @Volatile
+    var isRuntimeInitialized: Boolean = false
+        private set
+
+    @Volatile
+    var initStatus: String = "NOT_INITIALIZED"
+        private set
+
+    @Volatile
+    var runtimeVersion: String = ENGINE_VERSION
+        private set
+
+    @Volatile
+    var lastInitError: String? = null
+        private set
+
+    fun init(context: Context) {
+        appContext = context.applicationContext
+        if (isRuntimeInitialized) return
+        synchronized(this) {
+            if (isRuntimeInitialized) return
+            runCatching {
+                YoutubeDL.getInstance().init(context.applicationContext)
+                isRuntimeInitialized = true
+                val ver = runCatching { YoutubeDL.getInstance().version(context.applicationContext) }
+                    .getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+                runtimeVersion = ver ?: "youtubedl-android-0.18.1"
+                initStatus = "INITIALIZED (${Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"})"
+                lastInitError = null
+            }.onFailure { err ->
+                isRuntimeInitialized = false
+                initStatus = "INIT_FAILED: ${err.javaClass.simpleName}"
+                lastInitError = err.message
+            }
+        }
+    }
+
+    fun getStatusSummary(): String = when {
+        isRuntimeInitialized -> initStatus
+        isLocalYtDlpBinaryAvailable() -> "LOCAL_BINARY_READY"
+        else -> initStatus
+    }
+
+    fun getVersionSummary(): String = runtimeVersion
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -36,6 +90,88 @@ object YtDlpFallbackEngine {
         )
         return candidates.any { File(it).canExecute() }
     }
+
+    /**
+     * Executes real embedded yt-dlp via youtubedl-android (or local binary fallback)
+     * with optional Netscape cookie map for authenticated extraction.
+     */
+    fun executeWithYtDlp(
+        targetUrl: String,
+        sourceUrl: String,
+        cookies: Map<String, String> = emptyMap(),
+        cookieDomain: String = ".tiktok.com"
+    ): Result<MediaMetadata> {
+        val ctx = appContext
+        if (ctx != null && !isRuntimeInitialized) {
+            init(ctx)
+        }
+
+        if (isRuntimeInitialized) {
+            var tempCookieFile: File? = null
+            try {
+                val request = YoutubeDLRequest(targetUrl).apply {
+                    addOption("--dump-single-json")
+                    addOption("--no-warnings")
+                    addOption("--no-playlist")
+                    addOption("--user-agent", MediaSessionManager.MOBILE_UA)
+                    addOption("--referer", "https://www.tiktok.com/")
+                    if (cookies.isNotEmpty() && ctx != null) {
+                        tempCookieFile = writeTempNetscapeCookieFile(ctx.cacheDir, cookieDomain, cookies)
+                        tempCookieFile?.let { addOption("--cookies", it.absolutePath) }
+                    }
+                }
+                val response = YoutubeDL.getInstance().execute(request, null, null)
+                val out = response.out.orEmpty().trim()
+                if (out.startsWith("{")) {
+                    return parseYtDlpJson(out, sourceUrl)
+                }
+                val errOut = response.err.orEmpty().trim().take(240)
+                return Result.failure(IllegalStateException(errOut.ifBlank { "yt-dlp returned empty output" }))
+            } catch (t: Throwable) {
+                return Result.failure(IllegalStateException(t.message ?: "yt-dlp execution failed", t))
+            } finally {
+                runCatching { tempCookieFile?.delete() }
+            }
+        }
+
+        // Host / Termux binary fallback
+        if (isLocalYtDlpBinaryAvailable()) {
+            return runCatching {
+                val proc = ProcessBuilder("yt-dlp", "--dump-single-json", "--no-warnings", targetUrl)
+                    .redirectErrorStream(false)
+                    .start()
+                val out = proc.inputStream.bufferedReader().readText()
+                val err = proc.errorStream.bufferedReader().readText()
+                val code = proc.waitFor()
+                if (code == 0 && out.trim().startsWith("{")) {
+                    parseYtDlpJson(out, sourceUrl).getOrThrow()
+                } else {
+                    throw IllegalStateException(err.take(240).ifBlank { "yt-dlp exit=$code" })
+                }
+            }
+        }
+
+        return Result.failure(IllegalStateException("yt-dlp runtime not initialized ($initStatus)"))
+    }
+
+    private fun writeTempNetscapeCookieFile(
+        cacheDir: File,
+        domain: String,
+        cookies: Map<String, String>
+    ): File? = runCatching {
+        val file = File.createTempFile("irq_sess_", ".txt", cacheDir)
+        val expiry = (System.currentTimeMillis() / 1000L) + 86400L * 30L
+        val content = buildString {
+            appendLine("# Netscape HTTP Cookie File")
+            for ((k, v) in cookies) {
+                if (k.isNotBlank() && v.isNotBlank() && !k.startsWith("session_active")) {
+                    appendLine("$domain\tTRUE\t/\tTRUE\t$expiry\t$k\t$v")
+                }
+            }
+        }
+        file.writeText(content)
+        file
+    }.getOrNull()
 
     /**
      * Parses standard yt-dlp `--dump-single-json` output into unified [MediaMetadata].

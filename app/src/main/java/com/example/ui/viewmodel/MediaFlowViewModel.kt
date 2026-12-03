@@ -14,6 +14,11 @@ import com.example.engine.downloader.DownloadEngine
 import com.example.engine.downloader.MediaMuxerHelper
 import com.example.engine.extractor.MediaExtractor
 import com.example.engine.extractor.facebook.FacebookUrlResolver
+import com.example.engine.extractor.multi.BrowserMediaSnifferStore
+import com.example.engine.extractor.multi.ClassifiedExtractionException
+import com.example.engine.extractor.multi.ExtractionErrorClassifier
+import com.example.engine.extractor.multi.ExtractionErrorCode
+import com.example.engine.extractor.multi.ExtractionFailureInfo
 import com.example.engine.extractor.okru.OdnoklassnikiUrlResolver
 import com.example.engine.extractor.playlist.PlaylistExtractionEngine
 import com.example.engine.extractor.playlist.PlaylistMetadata
@@ -65,6 +70,9 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
     private val _detectedMediaList = MutableStateFlow<List<DetectedMedia>>(emptyList())
     val detectedMediaList: StateFlow<List<DetectedMedia>> = _detectedMediaList.asStateFlow()
 
+    private val _pendingAuthReturnUrl = MutableStateFlow<String?>(null)
+    val pendingAuthReturnUrl: StateFlow<String?> = _pendingAuthReturnUrl.asStateFlow()
+
     // URL & Extraction
     private val _urlInput = MutableStateFlow("")
     val urlInput: StateFlow<String> = _urlInput.asStateFlow()
@@ -80,6 +88,9 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _analysisError = MutableStateFlow<String?>(null)
     val analysisError: StateFlow<String?> = _analysisError.asStateFlow()
+
+    private val _analysisFailureInfo = MutableStateFlow<ExtractionFailureInfo?>(null)
+    val analysisFailureInfo: StateFlow<ExtractionFailureInfo?> = _analysisFailureInfo.asStateFlow()
 
     private val _selectedMediaType = MutableStateFlow(MediaType.VIDEO)
     val selectedMediaType: StateFlow<MediaType> = _selectedMediaType.asStateFlow()
@@ -295,6 +306,7 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
 
         _isAnalyzing.value = true
         _analysisError.value = null
+        _analysisFailureInfo.value = null
         _analysisMetadata.value = null
         _playlistMetadata.value = null
 
@@ -321,7 +333,14 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
                 _selectedMediaType.value = defaultFmt?.mediaType ?: MediaType.VIDEO
                 _currentScreen.value = AppNavScreen.HOME
             }.onFailure { err ->
-                _analysisError.value = err.localizedMessage ?: "Failed to extract media format"
+                val info = (err as? ClassifiedExtractionException)?.failureInfo
+                    ?: ExtractionErrorClassifier.classify(
+                        sourceUrl = cleanUrl,
+                        platform = if (cleanUrl.contains("tiktok", true)) "TikTok" else "Media",
+                        rawSignals = listOf(err.localizedMessage ?: "EXTRACTOR_FAILED")
+                    )
+                _analysisFailureInfo.value = info
+                _analysisError.value = info.userMessage
             }
         }
     }
@@ -377,6 +396,7 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
         _analysisMetadata.value = null
         _playlistMetadata.value = null
         _analysisError.value = null
+        _analysisFailureInfo.value = null
         _urlInput.value = ""
     }
 
@@ -433,6 +453,41 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
         _browserUrl.value = clean
         com.example.util.BrowserSessionManager.saveLastBrowserUrl(getApplication(), clean)
         _currentScreen.value = AppNavScreen.BROWSER
+    }
+
+    fun openInBrowserForAuth(postUrl: String, loginUrl: String? = null) {
+        val cleanPost = MediaExtractor.sanitizeAndExtractUrl(postUrl).ifBlank { postUrl.trim() }
+        _pendingAuthReturnUrl.value = cleanPost
+        val targetLogin = loginUrl ?: when {
+            cleanPost.contains("tiktok", true) -> "https://www.tiktok.com/login"
+            cleanPost.contains("instagram", true) -> "https://www.instagram.com/accounts/login/"
+            cleanPost.contains("facebook", true) || cleanPost.contains("fb.", true) -> "https://m.facebook.com/login/"
+            cleanPost.contains("x.com", true) || cleanPost.contains("twitter.com", true) -> "https://x.com/i/flow/login"
+            else -> cleanPost
+        }
+        openInBrowser(targetLogin)
+    }
+
+    fun consumePendingAuthReturnUrl(): String? {
+        val url = _pendingAuthReturnUrl.value
+        _pendingAuthReturnUrl.value = null
+        return url
+    }
+
+    fun syncDetectedMediaFromStore(pageUrl: String, mediaIdHint: String = "") {
+        val valid = BrowserMediaSnifferStore.getValidMediaForPage(pageUrl, mediaIdHint)
+        for (c in valid) {
+            addDetectedMedia(
+                DetectedMedia(
+                    id = c.id,
+                    title = c.title,
+                    pageUrl = c.pageUrl,
+                    streamUrl = c.streamUrl,
+                    mimeType = c.mimeType,
+                    estimatedSize = c.estimatedSizeBytes.coerceAtLeast(1_500_000L)
+                )
+            )
+        }
     }
 
     fun addDetectedMedia(media: DetectedMedia) {

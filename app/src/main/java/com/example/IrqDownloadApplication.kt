@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.Application
+import com.example.engine.extractor.multi.YtDlpFallbackEngine
 import com.example.engine.torrent.LegacyTorrentMigrationAdapter
 import com.irq.torrent.core.config.TorrentHostConfig
 import com.irq.torrent.core.model.EngineBackendPreference
@@ -57,6 +58,9 @@ class IrqDownloadApplication : Application() {
 
         appScope.launch {
             LegacyTorrentMigrationAdapter.migrateIfNeeded(applicationContext, torrentContainer)
+        }
+        appScope.launch {
+            YtDlpFallbackEngine.init(applicationContext)
         }
     }
 }

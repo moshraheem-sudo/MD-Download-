@@ -5,6 +5,9 @@ import com.example.data.model.MediaFormatOption
 import com.example.data.model.MediaIntentType
 import com.example.data.model.MediaMetadata
 import com.example.data.model.MediaType
+import com.example.engine.extractor.multi.BrowserMediaSnifferStore
+import com.example.engine.extractor.multi.ClassifiedExtractionException
+import com.example.engine.extractor.multi.ExtractionErrorClassifier
 import com.example.engine.extractor.multi.ExtractionResultValidator
 import com.example.engine.extractor.multi.MediaSessionManager
 import com.example.engine.extractor.multi.MediaValidationEngine
@@ -51,11 +54,44 @@ object TikTokMultiStrategyExtractor {
         var lastHttpStatus = resolved.lastHttpStatus
         var lastContentType = ""
         var nativeStatus = "NOT_RUN"
-        var ytDlpStatus = if (YtDlpFallbackEngine.isLocalYtDlpBinaryAvailable()) "BINARY_READY" else "KOTLIN_BRIDGE_READY"
-        val ytDlpVersion = if (YtDlpFallbackEngine.isLocalYtDlpBinaryAvailable()) "local-binary" else YtDlpFallbackEngine.ENGINE_VERSION
+        val ytDlpStatusInitial = YtDlpFallbackEngine.getStatusSummary()
+        var ytDlpStatus = ytDlpStatusInitial
+        val ytDlpVersion = YtDlpFallbackEngine.getVersionSummary()
         var fallbackAttempted = false
         var fallbackResult = "NOT_ATTEMPTED"
         var wafChallengeDetected = false
+        var browserAttempted = false
+        var browserCandidatesCount = 0
+        val isLoggedIn = BrowserSessionManager.isDomainLoggedIn("https://www.tiktok.com")
+        val isSessionExpired = BrowserSessionManager.isDomainSessionExpired("https://www.tiktok.com")
+        val sessionStatus = when {
+            isSessionExpired -> "EXPIRED"
+            isLoggedIn -> "AUTHENTICATED"
+            else -> "GUEST"
+        }
+
+        // Strategy 0: Check if Authenticated Browser WebView already captured verified streams for this post
+        val browserMeta = BrowserMediaSnifferStore.toMediaMetadata(
+            pageUrl = resolved.canonicalUrl,
+            canonicalUrl = resolved.canonicalUrl,
+            mediaId = resolved.mediaId,
+            fallbackTitle = "TikTok Media"
+        ) ?: BrowserMediaSnifferStore.toMediaMetadata(
+            pageUrl = resolved.sourceUrl,
+            canonicalUrl = resolved.canonicalUrl,
+            mediaId = resolved.mediaId,
+            fallbackTitle = "TikTok Media"
+        )
+        if (browserMeta != null) {
+            browserAttempted = true
+            browserCandidatesCount = browserMeta.formats.size
+            val validated = ExtractionResultValidator.validate(browserMeta, resolved.expectedMediaType, resolved.sourceUrl)
+            if (ExtractionResultValidator.isCompleteSuccess(validated)) {
+                fallbackResult = "AUTHENTICATED_BROWSER_SUCCESS"
+                recordReport(resolved, lastHttpStatus, lastContentType, "SKIPPED_BROWSER_HIT", ytDlpStatus, ytDlpVersion, fallbackResult, false, sessionStatus, browserAttempted, browserCandidatesCount, validated, rejected, null, startMs, "OK")
+                return Result.success(validated)
+            }
+        }
 
         // Strategy 1: Native Kotlin TikWM API Extractor
         val nativeRes = runNativeTikWm(resolved, rejected)
@@ -63,7 +99,7 @@ object TikTokMultiStrategyExtractor {
             val meta = ExtractionResultValidator.validate(nativeRes.getOrThrow(), resolved.expectedMediaType, resolved.sourceUrl)
             if (ExtractionResultValidator.isCompleteSuccess(meta)) {
                 nativeStatus = "SUCCESS"
-                recordReport(resolved, lastHttpStatus, lastContentType, nativeStatus, ytDlpStatus, ytDlpVersion, fallbackAttempted, fallbackResult, meta, rejected, null, startMs, "OK")
+                recordReport(resolved, lastHttpStatus, lastContentType, nativeStatus, ytDlpStatus, ytDlpVersion, fallbackResult, false, sessionStatus, browserAttempted, browserCandidatesCount, meta, rejected, null, startMs, "OK")
                 return Result.success(meta)
             }
             nativeStatus = "PARTIAL_${meta.extractionStatus.name}"
@@ -71,13 +107,14 @@ object TikTokMultiStrategyExtractor {
             nativeStatus = "FAILED: ${nativeRes.exceptionOrNull()?.message.orEmpty()}"
         }
 
-        // Strategy 2: Web Page & Structured Media Data Extractor (Canonical + Embed + Player)
+        // Strategy 2: Web Page & Structured Media Data Extractor (Canonical + Embed + Player + Mobile)
         fallbackAttempted = true
         val webTargets = buildList {
             add(resolved.canonicalUrl)
             if (resolved.mediaId.isNotBlank()) {
                 add("https://www.tiktok.com/embed/v2/${resolved.mediaId}")
                 add("https://www.tiktok.com/player/v1/${resolved.mediaId}")
+                add("https://m.tiktok.com/v/${resolved.mediaId}.html")
             }
         }.distinct()
 
@@ -98,38 +135,73 @@ object TikTokMultiStrategyExtractor {
                     val validated = ExtractionResultValidator.validate(rehydrated.getOrThrow(), resolved.expectedMediaType, resolved.sourceUrl)
                     if (ExtractionResultValidator.isCompleteSuccess(validated)) {
                         fallbackResult = "REHYDRATION_SUCCESS"
-                        recordReport(resolved, lastHttpStatus, lastContentType, nativeStatus, ytDlpStatus, ytDlpVersion, fallbackAttempted, fallbackResult, validated, rejected, null, startMs, "OK")
+                        recordReport(resolved, lastHttpStatus, lastContentType, nativeStatus, ytDlpStatus, ytDlpVersion, fallbackResult, false, sessionStatus, browserAttempted, browserCandidatesCount, validated, rejected, null, startMs, "OK")
                         return Result.success(validated)
                     }
+                } else {
+                    rehydrated.exceptionOrNull()?.message?.let { rejected.add("$target -> $it") }
                 }
             }
         }
 
-        // Strategy 3: Local yt-dlp binary fallback (if installed on device)
-        if (YtDlpFallbackEngine.isLocalYtDlpBinaryAvailable()) {
-            val binRes = runLocalYtDlpBinary(resolved.canonicalUrl, resolved.sourceUrl)
-            if (binRes.isSuccess) {
-                val validated = ExtractionResultValidator.validate(binRes.getOrThrow(), resolved.expectedMediaType, resolved.sourceUrl)
-                if (ExtractionResultValidator.isCompleteSuccess(validated)) {
-                    fallbackResult = "YTDLP_BINARY_SUCCESS"
-                    recordReport(resolved, lastHttpStatus, lastContentType, nativeStatus, ytDlpStatus, ytDlpVersion, fallbackAttempted, fallbackResult, validated, rejected, null, startMs, "OK")
-                    return Result.success(validated)
-                }
-            } else {
-                ytDlpStatus = "BINARY_FAILED"
-                rejected.add("yt-dlp: ${binRes.exceptionOrNull()?.message.orEmpty()}")
+        // Strategy 3: Real yt-dlp Universal Fallback (youtubedl-android / local binary + session cookies)
+        val tiktokCookies = BrowserSessionManager.getCookieMapForDomain("tiktok.com")
+        val ytDlpRes = YtDlpFallbackEngine.executeWithYtDlp(
+            targetUrl = resolved.canonicalUrl,
+            sourceUrl = resolved.sourceUrl,
+            cookies = tiktokCookies,
+            cookieDomain = ".tiktok.com"
+        )
+        if (ytDlpRes.isSuccess) {
+            val validated = ExtractionResultValidator.validate(ytDlpRes.getOrThrow(), resolved.expectedMediaType, resolved.sourceUrl)
+            if (ExtractionResultValidator.isCompleteSuccess(validated)) {
+                ytDlpStatus = YtDlpFallbackEngine.getStatusSummary()
+                fallbackResult = "YTDLP_SUCCESS"
+                recordReport(resolved, lastHttpStatus, lastContentType, nativeStatus, ytDlpStatus, ytDlpVersion, fallbackResult, false, sessionStatus, browserAttempted, browserCandidatesCount, validated, rejected, null, startMs, "OK")
+                return Result.success(validated)
             }
-        }
-
-        val errCode = if (wafChallengeDetected) "TIKTOK_WAF_CHALLENGE" else "TIKTOK_EXTRACTION_FAILED"
-        val userMsg = if (wafChallengeDetected) {
-            "تتطلب صفحة TikTok تحقق المتصفح (WAF/Cookies). افتح الرابط عبر «فتح عبر المتصفح» لتشغيل الفيديو والتقاط الرابط تلقائياً."
         } else {
-            "تعذر استخراج رابط الفيديو المباشر من TikTok. جرب «فتح عبر المتصفح»."
+            ytDlpStatus = YtDlpFallbackEngine.getStatusSummary()
+            rejected.add("yt-dlp: ${ytDlpRes.exceptionOrNull()?.message.orEmpty()}")
         }
-        fallbackResult = errCode
-        recordReport(resolved, lastHttpStatus, lastContentType, nativeStatus, ytDlpStatus, ytDlpVersion, fallbackAttempted, fallbackResult, null, rejected, userMsg, startMs, errCode)
-        return Result.failure(IllegalStateException(userMsg))
+
+        val drmDetected = BrowserMediaSnifferStore.isDrmDetected(resolved.canonicalUrl) ||
+            BrowserMediaSnifferStore.isDrmDetected(resolved.sourceUrl)
+
+        val preliminaryFailure = ExtractionErrorClassifier.classify(
+            sourceUrl = resolved.sourceUrl,
+            canonicalUrl = resolved.canonicalUrl,
+            platform = "TikTok",
+            httpStatus = lastHttpStatus,
+            rawSignals = rejected + listOfNotNull(nativeStatus.takeIf { it.startsWith("FAILED") }),
+            isLoggedIn = isLoggedIn,
+            isSessionExpired = isSessionExpired,
+            wafChallenge = wafChallengeDetected,
+            drmDetected = drmDetected
+        )
+        fallbackResult = preliminaryFailure.errorCode.name
+
+        recordReport(
+            resolved = resolved,
+            httpStatus = lastHttpStatus,
+            contentType = lastContentType,
+            nativeStatus = nativeStatus,
+            ytDlpStatus = ytDlpStatus,
+            ytDlpVersion = ytDlpVersion,
+            fallbackResult = fallbackResult,
+            loginRequired = preliminaryFailure.loginRequired,
+            sessionStatus = sessionStatus,
+            browserAttempted = browserAttempted,
+            browserCandidatesCount = browserCandidatesCount,
+            meta = null,
+            rejected = rejected,
+            failureReason = preliminaryFailure.userMessage,
+            startMs = startMs,
+            errorCode = preliminaryFailure.errorCode.name
+        )
+        val formattedDiag = TikTokDiagnosticsStore.lastReport?.toFormattedReport().orEmpty()
+        val finalFailure = preliminaryFailure.copy(diagnosticReport = formattedDiag)
+        return Result.failure(ClassifiedExtractionException(finalFailure))
     }
 
     private fun runNativeTikWm(resolved: TikTokResolvedUrl, rejected: MutableList<String>): Result<MediaMetadata> {
@@ -339,8 +411,11 @@ object TikTokMultiStrategyExtractor {
         nativeStatus: String,
         ytDlpStatus: String,
         ytDlpVersion: String,
-        fallbackAttempted: Boolean,
         fallbackResult: String,
+        loginRequired: Boolean,
+        sessionStatus: String,
+        browserAttempted: Boolean,
+        browserCandidatesCount: Int,
         meta: MediaMetadata?,
         rejected: List<String>,
         failureReason: String?,
@@ -350,23 +425,27 @@ object TikTokMultiStrategyExtractor {
         TikTokDiagnosticsStore.lastReport = TikTokDiagnosticsReport(
             sourceUrl = resolved.sourceUrl,
             canonicalUrl = resolved.canonicalUrl,
-            redirectCount = resolved.redirectCount,
-            httpStatus = httpStatus,
-            contentType = contentType,
+            platform = "TikTok",
             mediaId = resolved.mediaId,
+            httpStatus = httpStatus,
+            redirectCount = resolved.redirectCount,
+            contentType = contentType,
             expectedMediaType = resolved.expectedMediaType.name,
-            nativeExtractorStatus = nativeStatus,
+            nativeExtractorResult = nativeStatus,
             ytDlpInitStatus = ytDlpStatus,
             ytDlpVersion = ytDlpVersion,
-            fallbackAttempted = fallbackAttempted,
             fallbackResult = fallbackResult,
-            videoCandidates = meta?.formats?.count { it.mediaType == MediaType.VIDEO } ?: 0,
-            audioCandidates = meta?.formats?.count { it.mediaType == MediaType.AUDIO } ?: 0,
-            imageCandidates = meta?.formats?.count { it.mediaType == MediaType.IMAGE } ?: 0,
+            loginRequired = loginRequired,
+            sessionStatus = sessionStatus,
+            browserExtractionAttempted = browserAttempted,
+            browserMediaCandidates = browserCandidatesCount,
+            validVideoCandidates = meta?.formats?.count { it.mediaType == MediaType.VIDEO } ?: 0,
+            validAudioCandidates = meta?.formats?.count { it.mediaType == MediaType.AUDIO } ?: 0,
+            validImageCandidates = meta?.formats?.count { it.mediaType == MediaType.IMAGE && !it.isCoverOnly } ?: 0,
             rejectedCandidates = rejected,
+            finalErrorCode = errorCode,
             failureReason = failureReason,
-            extractionDurationMs = System.currentTimeMillis() - startMs,
-            finalErrorCode = errorCode
+            extractionDurationMs = System.currentTimeMillis() - startMs
         )
     }
 }

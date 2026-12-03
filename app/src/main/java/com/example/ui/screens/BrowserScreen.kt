@@ -112,6 +112,10 @@ import com.example.data.model.MediaDownload
 import com.example.data.model.MediaMetadata
 import com.example.data.model.MediaType
 import com.example.engine.extractor.MediaExtractor
+import android.webkit.WebView
+import androidx.compose.ui.viewinterop.AndroidView
+import com.example.engine.extractor.multi.BrowserMediaSnifferStore
+import com.example.ui.browser.BrowserWebViewEngine
 import com.example.ui.viewmodel.DetectedMedia
 import com.example.ui.viewmodel.MediaFlowViewModel
 import com.example.util.BrowserSessionManager
@@ -199,6 +203,11 @@ fun BrowserScreen(
         BrowserSessionManager.getLoggedInAccountName(activeTargetUrl)
     }
 
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var webViewProgress by remember { mutableIntStateOf(0) }
+    var showLiveWebView by remember { mutableStateOf(true) }
+    var drmBlockedOnPage by remember { mutableStateOf(false) }
+
     fun isDirectMediaPage(input: String): Boolean {
         val u = input.lowercase().trim()
         if (!u.startsWith("http://") && !u.startsWith("https://")) return false
@@ -231,7 +240,13 @@ fun BrowserScreen(
 
         urlInputText = resolvedUrl
         activeTargetUrl = resolvedUrl
+        drmBlockedOnPage = false
         viewModel.setBrowserUrl(resolvedUrl)
+        webViewRef?.let { wv ->
+            if (wv.url != resolvedUrl) {
+                wv.loadUrl(resolvedUrl)
+            }
+        }
 
         scope.launch {
             isPageLoading = true
@@ -306,10 +321,16 @@ fun BrowserScreen(
     }
 
     val badgeCount = when {
-        extractedMeta != null -> extractedMeta!!.formats.size.coerceAtLeast(1)
+        extractedMeta != null -> extractedMeta!!.formats.count { !it.isCoverOnly }.coerceAtLeast(1)
         loadedPage?.sniffedStreamUrls?.isNotEmpty() == true -> loadedPage!!.sniffedStreamUrls.size
         detectedMediaList.isNotEmpty() -> detectedMediaList.size
-        else -> 1
+        else -> 0
+    }
+
+    val hasValidMedia = remember(extractedMeta, loadedPage, detectedMediaList) {
+        (extractedMeta?.formats?.any { !it.isCoverOnly } == true) ||
+            (loadedPage?.sniffedStreamUrls?.isNotEmpty() == true) ||
+            detectedMediaList.isNotEmpty()
     }
 
     val infiniteTransition = rememberInfiniteTransition(label = "fab_pulse")
@@ -652,12 +673,72 @@ fun BrowserScreen(
                 }
             }
 
-            // 3. Main Interactive Webpage & Video Stream View
-            LazyColumn(
+            // 3. Main Interactive Webpage & Video Stream View (Real WebView + Fallback Card)
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .testTag("browser_webview"),
+                    .testTag("browser_webview")
+            ) {
+                val showRealWeb = showLiveWebView && activeTargetUrl.startsWith("http", true)
+                if (showRealWeb) {
+                    AndroidView(
+                        factory = { ctx ->
+                            WebView(ctx).apply {
+                                BrowserWebViewEngine.configureWebView(
+                                    webView = this,
+                                    context = ctx,
+                                    getCurrentPageUrl = { activeTargetUrl },
+                                    getCurrentPageTitle = { activeTitle },
+                                    onPageStarted = { startedUrl ->
+                                        isPageLoading = true
+                                        urlInputText = startedUrl
+                                        activeTargetUrl = startedUrl
+                                    },
+                                    onPageFinished = { finishedUrl, pageTitle, loggedInNow ->
+                                        isPageLoading = false
+                                        sessionRefreshTick++
+                                        if (pageTitle.isNotBlank()) activeTitle = pageTitle
+                                        urlInputText = finishedUrl
+                                        activeTargetUrl = finishedUrl
+                                        viewModel.syncDetectedMediaFromStore(finishedUrl)
+                                        val pendingReturn = viewModel.pendingAuthReturnUrl.value
+                                        if (!pendingReturn.isNullOrBlank() &&
+                                            !BrowserWebViewEngine.isLoginUrl(finishedUrl) &&
+                                            (loggedInNow || BrowserSessionManager.isDomainLoggedIn(finishedUrl))
+                                        ) {
+                                            val targetPost = viewModel.consumePendingAuthReturnUrl()
+                                            if (!targetPost.isNullOrBlank()) {
+                                                Toast.makeText(
+                                                    context,
+                                                    "تم تسجيل الدخول بنجاح — جاري العودة للمنشور",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                                navigateToPage(targetPost)
+                                            }
+                                        }
+                                    },
+                                    onProgressChanged = { p -> webViewProgress = p },
+                                    onCandidateCaptured = {
+                                        viewModel.syncDetectedMediaFromStore(activeTargetUrl)
+                                    },
+                                    onDrmDetected = {
+                                        drmBlockedOnPage = true
+                                    }
+                                )
+                                webViewRef = this
+                                loadUrl(activeTargetUrl)
+                            }
+                        },
+                        update = { wv ->
+                            webViewRef = wv
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize(),
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 92.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1192,6 +1273,8 @@ fun BrowserScreen(
                     }
                 }
             }
+                }
+            }
         }
 
         // 4. SnapTube Floating Action Download Button (FAB)
@@ -1202,14 +1285,23 @@ fun BrowserScreen(
         ) {
             FloatingActionButton(
                 onClick = {
-                    showDownloadSheet = true
+                    if (hasValidMedia) {
+                        showDownloadSheet = true
+                    } else {
+                        webViewRef?.let { BrowserWebViewEngine.injectMediaDetector(it) }
+                        Toast.makeText(
+                            context,
+                            if (drmBlockedOnPage) "المحتوى محمي بـ DRM ولا يمكن تنزيله" else "جاري إعادة فحص الوسائط في الصفحة...",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 },
-                containerColor = Color(0xFFFFB300),
-                contentColor = Color.Black,
+                containerColor = if (hasValidMedia) Color(0xFFFFB300) else MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = if (hasValidMedia) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant,
                 shape = CircleShape,
                 modifier = Modifier
                     .size(62.dp)
-                    .scale(pulseScale)
+                    .scale(if (hasValidMedia) pulseScale else 1f)
                     .testTag("snaptube_download_fab")
             ) {
                 BadgedBox(
@@ -1244,8 +1336,11 @@ fun BrowserScreen(
         LaunchedEffect(targetUrlForExtraction) {
             if (sheetMeta == null && targetUrlForExtraction.startsWith("http", true)) {
                 isExtractingSheet = true
-                val res = MediaExtractor.extract(targetUrlForExtraction)
-                sheetMeta = res.getOrNull()
+                val browserSnap = BrowserMediaSnifferStore.toMediaMetadata(
+                    pageUrl = targetUrlForExtraction,
+                    fallbackTitle = activeTitle
+                )
+                sheetMeta = browserSnap ?: MediaExtractor.extract(targetUrlForExtraction).getOrNull()
                 isExtractingSheet = false
             } else {
                 isExtractingSheet = false
@@ -1313,6 +1408,44 @@ fun BrowserScreen(
 
                     IconButton(onClick = { showDownloadSheet = false }) {
                         Icon(Icons.Default.Close, contentDescription = "Close")
+                    }
+                }
+
+                // Media summary counts + Re-detect button
+                val vCount = sheetMeta?.formats?.count { it.mediaType == MediaType.VIDEO } ?: detectedMediaList.count { it.mimeType.startsWith("video") }
+                val aCount = sheetMeta?.formats?.count { it.mediaType == MediaType.AUDIO } ?: detectedMediaList.count { it.mimeType.startsWith("audio") }
+                val iCount = sheetMeta?.formats?.count { it.mediaType == MediaType.IMAGE && !it.isCoverOnly } ?: detectedMediaList.count { it.mimeType.startsWith("image") }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "فيديو: $vCount  •  صوت: $aCount  •  صور: $iCount",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            webViewRef?.let { BrowserWebViewEngine.injectMediaDetector(it) }
+                            scope.launch {
+                                isExtractingSheet = true
+                                val res = MediaExtractor.extract(targetUrlForExtraction)
+                                sheetMeta = res.getOrNull() ?: BrowserMediaSnifferStore.toMediaMetadata(
+                                    pageUrl = targetUrlForExtraction,
+                                    fallbackTitle = activeTitle
+                                )
+                                isExtractingSheet = false
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("إعادة اكتشاف الوسائط", style = MaterialTheme.typography.labelSmall)
                     }
                 }
 
@@ -1792,28 +1925,10 @@ fun BrowserScreen(
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            OutlinedTextField(
-                                value = accountInput,
-                                onValueChange = { accountInput = it },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("browser_account_input"),
-                                label = { Text(stringResource(R.string.browser_account_hint)) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(10.dp)
-                            )
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            OutlinedTextField(
-                                value = tokenOrCookieInput,
-                                onValueChange = { tokenOrCookieInput = it },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("browser_cookie_input"),
-                                label = { Text("كوكيز الجلسة الاختياري (sessionid=... أو اتركه فارغاً للحفظ التلقائي)") },
-                                singleLine = true,
-                                shape = RoundedCornerShape(10.dp)
+                            Text(
+                                text = "لأمان حسابك، يتم تسجيل الدخول مباشرة عبر الصفحة الرسمية للموقع داخل المتصفح المدمج دون إدخال أي كلمة مرور في واجهات التطبيق.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
 
                             Spacer(modifier = Modifier.height(10.dp))
@@ -1824,18 +1939,9 @@ fun BrowserScreen(
                             ) {
                                 Button(
                                     onClick = {
-                                        BrowserSessionManager.savePlatformLoginSession(
-                                            context = context,
-                                            platformOrUrl = activeTargetUrl.ifBlank { "https://m.youtube.com" },
-                                            accountIdentifier = accountInput,
-                                            customCookieOrToken = tokenOrCookieInput
-                                        )
-                                        sessionRefreshTick++
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.toast_session_saved),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
+                                        val target = activeTargetUrl.ifBlank { "https://www.tiktok.com/login" }
+                                        showLoginSessionSheet = false
+                                        viewModel.openInBrowserForAuth(target)
                                     },
                                     modifier = Modifier
                                         .weight(1f)
@@ -1846,10 +1952,10 @@ fun BrowserScreen(
                                         contentColor = Color.White
                                     )
                                 ) {
-                                    Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = stringResource(R.string.browser_save_session_btn),
+                                        text = "فتح صفحة تسجيل الدخول الرسمية",
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                                     )
                                 }

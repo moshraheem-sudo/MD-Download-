@@ -91,7 +91,7 @@ android {
   }
   packaging {
     jniLibs {
-      useLegacyPackaging = false
+      useLegacyPackaging = true
     }
   }
   dependenciesInfo {
@@ -159,6 +159,7 @@ dependencies {
   implementation(libs.libtorrent4j.android.arm)
   implementation(libs.libtorrent4j.android.x8664)
   implementation(libs.libtorrent4j.android.x86)
+  implementation(libs.youtubedl.android.library)
   implementation(project(":torrent-core"))
   implementation(project(":torrent-diagnostics"))
   implementation(project(":torrent-storage"))

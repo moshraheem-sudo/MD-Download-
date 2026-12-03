@@ -76,6 +76,9 @@ object MediaSessionManager {
     fun redactSensitiveUrl(raw: String): String {
         if (raw.isBlank()) return raw
         return raw
-            .replace(Regex("(?i)(token|auth|sig|signature|key|cookie|session|x-expires|policy)=[^&\\s]+"), "$1=[REDACTED]")
+            .replace(
+                Regex("(?i)(token|auth|auth_token|sig|signature|key|cookie|session|sessionid|sessionid_ss|sid_tt|uid_tt|ds_user_id|c_user|xs|ct0|x-expires|policy)=[^&\\s]+"),
+                "$1=[REDACTED]"
+            )
     }
 }

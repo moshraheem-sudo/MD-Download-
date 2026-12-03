@@ -39,7 +39,7 @@ object TikTokSmartUrlResolver {
             .build()
     }
 
-    private val MEDIA_ID_REGEX = Regex("""/(?:video|photo)/(\d+)""")
+    private val MEDIA_ID_REGEX = Regex("""/(?:video|photo)/(\d+)|/v/(\d+)\.html""")
 
     fun isTikTokUrl(rawUrl: String): Boolean {
         val lower = rawUrl.trim().lowercase()
@@ -47,7 +47,8 @@ object TikTokSmartUrlResolver {
     }
 
     fun extractMediaId(url: String): String {
-        return MEDIA_ID_REGEX.find(url)?.groupValues?.getOrNull(1).orEmpty()
+        val m = MEDIA_ID_REGEX.find(url) ?: return ""
+        return m.groupValues.drop(1).firstOrNull { it.isNotBlank() }.orEmpty()
     }
 
     fun resolve(rawInput: String): TikTokResolvedUrl? {
@@ -73,11 +74,18 @@ object TikTokSmartUrlResolver {
 
         val canonical = SmartUrlResolver.stripTrackingParams(current)
         val mediaId = extractMediaId(canonical).ifBlank { extractMediaId(safeSource) }
-        val expected = MediaIntentClassifier.classify(canonical)
+        val normalizedCanonical = if (canonical.contains("/@/video/") && mediaId.isNotBlank()) {
+            "https://www.tiktok.com/@tiktok/video/$mediaId"
+        } else if (canonical.contains("/@/photo/") && mediaId.isNotBlank()) {
+            "https://www.tiktok.com/@tiktok/photo/$mediaId"
+        } else {
+            canonical
+        }
+        val expected = MediaIntentClassifier.classify(normalizedCanonical)
 
         return TikTokResolvedUrl(
             sourceUrl = safeSource,
-            canonicalUrl = canonical,
+            canonicalUrl = normalizedCanonical,
             mediaId = mediaId,
             redirectCount = hops,
             lastHttpStatus = lastStatus,
