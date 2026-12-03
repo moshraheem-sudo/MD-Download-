@@ -9,6 +9,26 @@ enum class MediaType {
     IMAGE
 }
 
+enum class MediaIntentType {
+    VIDEO,
+    AUDIO,
+    IMAGE,
+    GALLERY,
+    CAROUSEL,
+    PLAYLIST,
+    LIVE_STREAM,
+    DIRECT_FILE,
+    UNKNOWN
+}
+
+enum class ExtractionStatus {
+    SUCCESS,
+    PARTIAL_SUCCESS,
+    VIDEO_NOT_RESOLVED,
+    ACCESS_RESTRICTED,
+    FAILED
+}
+
 enum class DownloadStatus {
     PENDING,
     ANALYZING,
@@ -30,7 +50,17 @@ data class MediaFormatOption(
     val streamUrl: String,
     val hasAudio: Boolean = true,
     val hasVideo: Boolean = true,
-    val audioStreamUrl: String? = null
+    val audioStreamUrl: String? = null,
+    val isCoverOnly: Boolean = false,
+    val backupUrls: List<String> = emptyList(),
+    val expiresAtMs: Long? = null,
+    val requestHeaders: Map<String, String> = emptyMap(),
+    val extractorName: String = "",
+    val protocol: String = "https",
+    val videoCodec: String? = null,
+    val audioCodec: String? = null,
+    val width: Int = 0,
+    val height: Int = 0
 )
 
 data class MediaMetadata(
@@ -40,7 +70,15 @@ data class MediaMetadata(
     val durationSeconds: Long,
     val thumbnailUrl: String?,
     val formats: List<MediaFormatOption>,
-    val publisherId: String? = null
+    val publisherId: String? = null,
+    val canonicalUrl: String = url,
+    val mediaId: String? = null,
+    val intentType: MediaIntentType = MediaIntentType.UNKNOWN,
+    val extractionStatus: ExtractionStatus = ExtractionStatus.SUCCESS,
+    val coverFormat: MediaFormatOption? = null,
+    val extractorName: String = "KotlinPrimary",
+    val validationStatus: String = "VALID",
+    val statusMessage: String? = null
 )
 
 @Entity(tableName = "downloads")

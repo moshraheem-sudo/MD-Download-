@@ -139,12 +139,43 @@ object MediaExtractor {
 
             // 3. Instagram (Unified Instagram Media Engine: Video, Reels, Photo, Carousel, Audio)
             if (InstagramUnifiedMediaEngine.isInstagramUrl(validUrl) || INSTAGRAM_PATTERN.matcher(validUrl).find()) {
+                val expectedIntent = com.example.engine.extractor.multi.MediaIntentClassifier.classify(validUrl)
                 val unifiedIg = InstagramUnifiedMediaEngine.extract(validUrl)
-                if (unifiedIg.isSuccess) return@withContext unifiedIg
+                val unifiedMeta = unifiedIg.getOrNull()
+                if (unifiedMeta != null && com.example.engine.extractor.multi.ExtractionResultValidator.isCompleteSuccess(unifiedMeta)) {
+                    com.example.engine.extractor.multi.MultiEngineCoordinator.recordSuccess("Instagram")
+                    return@withContext Result.success(unifiedMeta)
+                }
+
                 val igMatcher = INSTAGRAM_PATTERN.matcher(validUrl)
                 val shortcode = if (igMatcher.find()) igMatcher.group(1) ?: "" else extractInstagramShortcode(validUrl)
-                val legacyIg = extractInstagram(validUrl, shortcode)
-                if (legacyIg.isSuccess) return@withContext legacyIg
+                val legacyIg = extractInstagram(validUrl, shortcode).getOrNull()?.let {
+                    com.example.engine.extractor.multi.ExtractionResultValidator.validate(it, expectedIntent, validUrl)
+                }
+                if (legacyIg != null && com.example.engine.extractor.multi.ExtractionResultValidator.isCompleteSuccess(legacyIg)) {
+                    com.example.engine.extractor.multi.MultiEngineCoordinator.recordSuccess("Instagram")
+                    return@withContext Result.success(legacyIg)
+                }
+
+                // Level-3 Fallback (YtDlpFallbackEngine) if Reel video was not resolved yet
+                val igResolved = com.example.engine.extractor.multi.SmartUrlResolver.resolve(validUrl)
+                if (igResolved != null) {
+                    val fbRes = com.example.engine.extractor.multi.MultiEngineCoordinator.runFallback(igResolved).getOrNull()?.let {
+                        com.example.engine.extractor.multi.ExtractionResultValidator.validate(it, expectedIntent, validUrl)
+                    }
+                    if (fbRes != null && com.example.engine.extractor.multi.ExtractionResultValidator.isCompleteSuccess(fbRes)) {
+                        return@withContext Result.success(fbRes)
+                    }
+                }
+
+                // Return honest VIDEO_NOT_RESOLVED / PARTIAL_SUCCESS metadata if cover was found, else failure
+                if (unifiedMeta != null) {
+                    com.example.engine.extractor.multi.MultiEngineCoordinator.recordFailure(
+                        "Instagram",
+                        unifiedMeta.statusMessage ?: "VIDEO_NOT_RESOLVED"
+                    )
+                    return@withContext Result.success(unifiedMeta)
+                }
                 return@withContext unifiedIg
             }
 

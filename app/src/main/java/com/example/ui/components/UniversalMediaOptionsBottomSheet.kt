@@ -77,9 +77,12 @@ fun UniversalMediaOptionsContent(
     val audioFormats = remember(metadata) { metadata.formats.filter { it.mediaType == MediaType.AUDIO } }
     val imageFormats = remember(metadata) {
         val baseImages = metadata.formats.filter { it.mediaType == MediaType.IMAGE }.toMutableList()
-        // If thumbnailUrl exists and isn't already in imageFormats, offer it clearly as Cover Thumbnail
+        // If thumbnailUrl exists and isn't already in imageFormats (and NOT a VIDEO_NOT_RESOLVED reel), offer it clearly as Cover Thumbnail
         val thumb = metadata.thumbnailUrl
-        if (!thumb.isNullOrBlank() && thumb.startsWith("http", true) && baseImages.none { it.streamUrl == thumb }) {
+        if (!thumb.isNullOrBlank() && thumb.startsWith("http", true) &&
+            metadata.extractionStatus != com.example.data.model.ExtractionStatus.VIDEO_NOT_RESOLVED &&
+            baseImages.none { it.streamUrl == thumb }
+        ) {
             baseImages.add(
                 MediaFormatOption(
                     formatId = "universal_cover_thumb",
@@ -90,7 +93,8 @@ fun UniversalMediaOptionsContent(
                     estimatedSizeBytes = 450_000L,
                     streamUrl = thumb,
                     hasAudio = false,
-                    hasVideo = false
+                    hasVideo = false,
+                    isCoverOnly = true
                 )
             )
         }
@@ -220,6 +224,32 @@ fun UniversalMediaOptionsContent(
         }
 
         Spacer(modifier = Modifier.height(6.dp))
+        if (metadata.extractionStatus == com.example.data.model.ExtractionStatus.VIDEO_NOT_RESOLVED ||
+            metadata.extractionStatus == com.example.data.model.ExtractionStatus.PARTIAL_SUCCESS
+        ) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = metadata.statusMessage ?: "تعذر استخراج مسار الفيديو الحقيقي من هذا الرابط.",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    metadata.coverFormat?.let { coverFmt ->
+                        OutlinedButton(
+                            onClick = { onDownloadSingle(coverFmt) },
+                            modifier = Modifier.fillMaxWidth().height(34.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp)
+                        ) {
+                            Text("تنزيل صورة الغلاف فقط (Cover JPG)", fontSize = 11.sp, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
         HorizontalDivider()
         Spacer(modifier = Modifier.height(6.dp))
 
@@ -244,7 +274,9 @@ fun UniversalMediaOptionsContent(
                         Text(
                             text = tabLabel,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 )

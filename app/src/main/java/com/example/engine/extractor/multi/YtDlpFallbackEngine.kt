@@ -64,7 +64,9 @@ object YtDlpFallbackEngine {
                     val acodec = f.optString("acodec", "none")
                     val hasVideo = vcodec != "none" && vcodec.isNotBlank()
                     val hasAudio = acodec != "none" && acodec.isNotBlank()
+                    val width = f.optInt("width", 0)
                     val height = f.optInt("height", 0)
+                    val protocol = f.optString("protocol", "https").lowercase()
                     val size = f.optLong("filesize", f.optLong("filesize_approx", 0L)).coerceAtLeast(1_000_000L)
 
                     val mediaType = when {
@@ -89,7 +91,13 @@ object YtDlpFallbackEngine {
                             estimatedSizeBytes = size,
                             streamUrl = streamUrl,
                             hasAudio = hasAudio,
-                            hasVideo = hasVideo
+                            hasVideo = hasVideo,
+                            extractorName = "YtDlpFallbackEngine",
+                            protocol = protocol,
+                            videoCodec = vcodec.takeIf { it != "none" && it.isNotBlank() },
+                            audioCodec = acodec.takeIf { it != "none" && it.isNotBlank() },
+                            width = width,
+                            height = height
                         )
                     )
                 }

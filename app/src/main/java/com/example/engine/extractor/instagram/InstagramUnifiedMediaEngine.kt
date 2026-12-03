@@ -143,11 +143,20 @@ object InstagramUnifiedMediaEngine {
             return Result.failure(IllegalArgumentException("تعذر تحديد معرف منشور إنستغرام. جرب الفتح في المتصفح المدمج."))
         }
 
+        val expectedIntent = com.example.engine.extractor.multi.MediaIntentClassifier.classify(resolvedUrl)
         val formats = mutableListOf<MediaFormatOption>()
         var title = "Instagram Post ($code)"
         var author = "Instagram"
         var thumbUrl: String? = null
         var durationSec = 0L
+
+        fun hasSatisfiedIntent(): Boolean {
+            return if (expectedIntent == com.example.data.model.MediaIntentType.VIDEO) {
+                formats.any { it.mediaType == MediaType.VIDEO }
+            } else {
+                formats.any { !it.isCoverOnly }
+            }
+        }
 
         // Strategy 1: Official Instagram GraphQL Web Info API
         val docIds = listOf("24368985919464652", "8845758582119845", "10015901848480474")
@@ -275,18 +284,22 @@ object InstagramUnifiedMediaEngine {
 
                             // 1c. Original Photo / Cover Image
                             if (!coverCandidate.isNullOrBlank() && isValidMediaCdnUrl(coverCandidate)) {
-                                val isPhotoPost = formats.none { it.mediaType == MediaType.VIDEO }
+                                val hasVideo = formats.any { it.mediaType == MediaType.VIDEO } ||
+                                    expectedIntent == com.example.data.model.MediaIntentType.VIDEO ||
+                                    item.optBoolean("is_video", false) ||
+                                    item.optString("__typename").equals("GraphVideo", ignoreCase = true)
                                 formats.add(
                                     MediaFormatOption(
-                                        formatId = if (isPhotoPost) "ig_photo_orig" else "ig_cover_img",
+                                        formatId = if (!hasVideo) "ig_photo_orig" else "ig_cover_img",
                                         mediaType = MediaType.IMAGE,
-                                        label = if (isPhotoPost) "Original Photo (HD JPG)" else "Cover Thumbnail (JPG)",
-                                        resolutionOrQuality = if (isPhotoPost) "Original Photo" else "Cover JPG",
+                                        label = if (!hasVideo) "Original Photo (HD JPG)" else "Cover Thumbnail (JPG)",
+                                        resolutionOrQuality = if (!hasVideo) "Original Photo" else "Cover JPG",
                                         containerFormat = "jpg",
                                         estimatedSizeBytes = 1_800_000L,
                                         streamUrl = coverCandidate,
                                         hasAudio = false,
-                                        hasVideo = false
+                                        hasVideo = false,
+                                        isCoverOnly = hasVideo
                                     )
                                 )
                             }
@@ -353,24 +366,28 @@ object InstagramUnifiedMediaEngine {
                                 )
                             }
                             if (isValidMediaCdnUrl(dispUrl)) {
+                                val hasVid = formats.any { it.mediaType == MediaType.VIDEO } ||
+                                    expectedIntent == com.example.data.model.MediaIntentType.VIDEO ||
+                                    scMedia.optBoolean("is_video", false)
                                 formats.add(
                                     MediaFormatOption(
-                                        formatId = "ig_sc_img",
+                                        formatId = if (!hasVid) "ig_sc_img" else "ig_sc_cover",
                                         mediaType = MediaType.IMAGE,
-                                        label = if (formats.isEmpty()) "Original Photo (HD JPG)" else "Cover Thumbnail (JPG)",
-                                        resolutionOrQuality = "Original Photo",
+                                        label = if (!hasVid) "Original Photo (HD JPG)" else "Cover Thumbnail (JPG)",
+                                        resolutionOrQuality = if (!hasVid) "Original Photo" else "Cover JPG",
                                         containerFormat = "jpg",
                                         estimatedSizeBytes = 1_800_000L,
                                         streamUrl = dispUrl,
                                         hasAudio = false,
-                                        hasVideo = false
+                                        hasVideo = false,
+                                        isCoverOnly = hasVid
                                     )
                                 )
                             }
                         }
                     }
 
-                    if (formats.isNotEmpty()) break
+                    if (hasSatisfiedIntent()) break
                 }
             } catch (_: Exception) {
                 // Continue to next doc_id or embed strategy
@@ -378,7 +395,7 @@ object InstagramUnifiedMediaEngine {
         }
 
         // Strategy 2: Official Instagram Embed Captioned with SSR-triggering UA (returns full SSR JSON with video_url)
-        if (formats.isEmpty()) {
+        if (!hasSatisfiedIntent()) {
             val embedClient = if (BrowserSessionManager.isDomainLoggedIn("instagram.com")) igClient else cookieFreeClient
             val ssrEmbedUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
             val officialEmbeds = listOf(
@@ -387,65 +404,79 @@ object InstagramUnifiedMediaEngine {
             )
             for (ep in officialEmbeds) {
                 val html = fetchHtml(embedClient, ep, ssrEmbedUa)
-                if (parseEmbedHtml(html, formats, { title = it }, { if (thumbUrl == null) thumbUrl = it })) break
+                parseEmbedHtml(html, formats, { title = it }, { if (thumbUrl == null) thumbUrl = it }, expectedIntent)
+                if (hasSatisfiedIntent()) break
             }
         }
 
         // Strategy 3: Direct Instagram OpenGraph crawler fetch (extracts public photo/video posts when embed/captioned hides media)
-        if (formats.isEmpty()) {
+        if (!hasSatisfiedIntent()) {
             val directUrls = listOf(
-                "https://www.instagram.com/p/$code/",
-                "https://www.instagram.com/reel/$code/"
+                "https://www.instagram.com/reel/$code/",
+                "https://www.instagram.com/p/$code/"
             )
             val crawlerUas = listOf(DISCORD_BOT_UA, "facebookexternalhit/1.1")
             outer@ for (ua in crawlerUas) {
                 for (ep in directUrls) {
                     val html = fetchHtml(cookieFreeClient, ep, ua)
-                    if (parseEmbedHtml(html, formats, { title = it }, { if (thumbUrl == null) thumbUrl = it })) {
-                        break@outer
-                    }
+                    parseEmbedHtml(html, formats, { title = it }, { if (thumbUrl == null) thumbUrl = it }, expectedIntent)
+                    if (hasSatisfiedIntent()) break@outer
                 }
             }
         }
 
-        if (formats.isEmpty()) {
+        if (!hasSatisfiedIntent()) {
             val mirrors = listOf(
                 "https://ddinstagram.com/reel/$code",
                 "https://ddinstagram.com/p/$code"
             )
             for (ep in mirrors) {
                 val html = fetchHtml(cookieFreeClient, ep, DISCORD_BOT_UA)
-                if (parseEmbedHtml(html, formats, { title = it }, { if (thumbUrl == null) thumbUrl = it })) break
+                parseEmbedHtml(html, formats, { title = it }, { if (thumbUrl == null) thumbUrl = it }, expectedIntent)
+                if (hasSatisfiedIntent()) break
             }
         }
 
-        if (formats.isEmpty()) {
+        if (formats.isEmpty() && thumbUrl.isNullOrBlank()) {
             return Result.failure(
                 IllegalStateException("تعذر استخراج وسائط منشور إنستغرام. قد يكون المنشور خاصاً أو يتطلب الفتح في المتصفح المدمج.")
             )
         }
 
-        return Result.success(
-            MediaMetadata(
-                url = rawUrl,
-                title = title,
-                author = author,
-                durationSeconds = durationSec,
-                thumbnailUrl = thumbUrl,
-                formats = formats
-            )
+        val rawMeta = MediaMetadata(
+            url = rawUrl,
+            canonicalUrl = resolvedUrl,
+            mediaId = code,
+            title = title,
+            author = author,
+            durationSeconds = durationSec,
+            thumbnailUrl = thumbUrl,
+            formats = formats.distinctBy { it.streamUrl + "|" + it.mediaType },
+            intentType = expectedIntent,
+            extractorName = "InstagramUnifiedMediaEngine"
         )
+        val validated = com.example.engine.extractor.multi.ExtractionResultValidator.validate(
+            metadata = rawMeta,
+            expectedIntent = expectedIntent,
+            sourceUrl = rawUrl
+        )
+        return Result.success(validated)
     }
 
-    internal fun parseEmbedHtmlForTest(html: String, formatsOut: MutableList<MediaFormatOption>): Boolean {
-        return parseEmbedHtml(html, formatsOut, {}, {})
+    internal fun parseEmbedHtmlForTest(
+        html: String,
+        formatsOut: MutableList<MediaFormatOption>,
+        expectedIntent: com.example.data.model.MediaIntentType = com.example.data.model.MediaIntentType.UNKNOWN
+    ): Boolean {
+        return parseEmbedHtml(html, formatsOut, {}, {}, expectedIntent)
     }
 
     private fun parseEmbedHtml(
         html: String,
         formatsOut: MutableList<MediaFormatOption>,
         onTitle: (String) -> Unit,
-        onThumb: (String) -> Unit
+        onThumb: (String) -> Unit,
+        expectedIntent: com.example.data.model.MediaIntentType = com.example.data.model.MediaIntentType.UNKNOWN
     ): Boolean {
         if (html.isBlank()) return false
 
@@ -484,17 +515,38 @@ object InstagramUnifiedMediaEngine {
             onThumb(thumb)
         }
 
-        val videoUrl = FacebookDashAndMetadataParser.cleanEscapedUrl(
-            Regex(""""video_url"\s*:\s*"(https?:?[^"\s]+)"""").find(normalized)?.groupValues?.getOrNull(1)
-                ?: Regex("""<meta\s+(?:property|name)=["']og:video(?:\:secure_url|:url)?["']\s+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
-                    .find(normalized)?.groupValues?.getOrNull(1)
-                ?: Regex("""<meta\s+content=["']([^"']+)["']\s+(?:property|name)=["']og:video(?:\:secure_url|:url)?["']""", RegexOption.IGNORE_CASE)
-                    .find(normalized)?.groupValues?.getOrNull(1)
-                ?: Regex("""<video[^>]+src=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
-                    .find(normalized)?.groupValues?.getOrNull(1)
-        )
+        val isVideoSignal = expectedIntent == com.example.data.model.MediaIntentType.VIDEO ||
+            normalized.contains("\"is_video\":true") ||
+            normalized.contains("\"GraphVideo\"")
 
-        if (!videoUrl.isNullOrBlank() && isValidMediaCdnUrl(videoUrl)) {
+        val videoCandidates = mutableListOf<String>()
+        Regex(""""video_url"\s*:\s*"(https?:?[^"\s]+)"""").findAll(normalized).forEach { m ->
+            FacebookDashAndMetadataParser.cleanEscapedUrl(m.groupValues.getOrNull(1))?.let { videoCandidates.add(it) }
+        }
+        Regex(""""video_versions"\s*:\s*\[\s*\{[^}]*"url"\s*:\s*"(https?:?[^"\s]+)"""").findAll(normalized).forEach { m ->
+            FacebookDashAndMetadataParser.cleanEscapedUrl(m.groupValues.getOrNull(1))?.let { videoCandidates.add(it) }
+        }
+        Regex("""<meta\s+(?:property|name)=["']og:video(?:\:secure_url|:url)?["']\s+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+            .find(normalized)?.groupValues?.getOrNull(1)?.let {
+                FacebookDashAndMetadataParser.cleanEscapedUrl(it)?.let { c -> videoCandidates.add(c) }
+            }
+        Regex("""<meta\s+content=["']([^"']+)["']\s+(?:property|name)=["']og:video(?:\:secure_url|:url)?["']""", RegexOption.IGNORE_CASE)
+            .find(normalized)?.groupValues?.getOrNull(1)?.let {
+                FacebookDashAndMetadataParser.cleanEscapedUrl(it)?.let { c -> videoCandidates.add(c) }
+            }
+        Regex("""<video[^>]+src=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+            .find(normalized)?.groupValues?.getOrNull(1)?.let {
+                FacebookDashAndMetadataParser.cleanEscapedUrl(it)?.let { c -> videoCandidates.add(c) }
+            }
+        // video_dash_manifest BaseURL fallback
+        Regex("""<BaseURL>(https?://[^<]+)</BaseURL>""", RegexOption.IGNORE_CASE)
+            .findAll(normalized).forEach { m ->
+                FacebookDashAndMetadataParser.cleanEscapedUrl(m.groupValues.getOrNull(1))?.let { videoCandidates.add(it) }
+            }
+
+        val validVideoUrl = videoCandidates.firstOrNull { isValidMediaCdnUrl(it) }
+
+        if (!validVideoUrl.isNullOrBlank()) {
             formatsOut.add(
                 MediaFormatOption(
                     formatId = "ig_embed_vid",
@@ -503,9 +555,10 @@ object InstagramUnifiedMediaEngine {
                     resolutionOrQuality = "1080p HD",
                     containerFormat = "mp4",
                     estimatedSizeBytes = 18_000_000L,
-                    streamUrl = videoUrl,
+                    streamUrl = validVideoUrl,
                     hasAudio = true,
-                    hasVideo = true
+                    hasVideo = true,
+                    extractorName = "InstagramUnifiedMediaEngine"
                 )
             )
             formatsOut.add(
@@ -516,14 +569,15 @@ object InstagramUnifiedMediaEngine {
                     resolutionOrQuality = "128 kbps M4A",
                     containerFormat = "m4a",
                     estimatedSizeBytes = 2_800_000L,
-                    streamUrl = videoUrl,
+                    streamUrl = validVideoUrl,
                     hasAudio = true,
-                    hasVideo = false
+                    hasVideo = false,
+                    extractorName = "InstagramUnifiedMediaEngine"
                 )
             )
         }
 
-        if (allDisplayUrls.size > 1) {
+        if (allDisplayUrls.size > 1 && !isVideoSignal) {
             allDisplayUrls.forEachIndexed { idx, imgUrl ->
                 formatsOut.add(
                     MediaFormatOption(
@@ -535,27 +589,34 @@ object InstagramUnifiedMediaEngine {
                         estimatedSizeBytes = 1_500_000L,
                         streamUrl = imgUrl,
                         hasAudio = false,
-                        hasVideo = false
+                        hasVideo = false,
+                        isCoverOnly = false
                     )
                 )
             }
         } else if (!thumb.isNullOrBlank() && isValidMediaCdnUrl(thumb)) {
+            val coverOnly = isVideoSignal || formatsOut.any { it.mediaType == MediaType.VIDEO }
             formatsOut.add(
                 MediaFormatOption(
-                    formatId = if (formatsOut.isEmpty()) "ig_embed_photo" else "ig_embed_cover",
+                    formatId = if (!coverOnly) "ig_embed_photo" else "ig_embed_cover",
                     mediaType = MediaType.IMAGE,
-                    label = if (formatsOut.isEmpty()) "Original Photo (HD JPG)" else "Cover Thumbnail (JPG)",
-                    resolutionOrQuality = "Original Photo",
+                    label = if (!coverOnly) "Original Photo (HD JPG)" else "Cover Thumbnail (JPG)",
+                    resolutionOrQuality = if (!coverOnly) "Original Photo" else "Cover JPG",
                     containerFormat = "jpg",
                     estimatedSizeBytes = 1_500_000L,
                     streamUrl = thumb,
                     hasAudio = false,
-                    hasVideo = false
+                    hasVideo = false,
+                    isCoverOnly = coverOnly
                 )
             )
         }
 
-        return formatsOut.isNotEmpty()
+        return if (isVideoSignal) {
+            formatsOut.any { it.mediaType == MediaType.VIDEO }
+        } else {
+            formatsOut.any { !it.isCoverOnly }
+        }
     }
 
     fun isValidMediaCdnUrl(url: String?): Boolean {
