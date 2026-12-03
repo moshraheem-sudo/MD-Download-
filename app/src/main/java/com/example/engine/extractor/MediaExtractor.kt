@@ -141,6 +141,15 @@ object MediaExtractor {
                 return@withContext tiktokResult
             }
 
+            // 2b. Threads (threads.com / threads.net)
+            if (com.example.engine.extractor.threads.ThreadsMediaExtractionEngine.isThreadsUrl(validUrl)) {
+                val threadsResult = com.example.engine.extractor.threads.ThreadsMediaExtractionEngine.extract(validUrl)
+                if (threadsResult.isSuccess) {
+                    com.example.engine.extractor.multi.MultiEngineCoordinator.recordSuccess("Threads")
+                    return@withContext threadsResult
+                }
+            }
+
             // 3. Instagram (Unified Instagram Media Engine: Video, Reels, Photo, Carousel, Audio)
             if (InstagramUnifiedMediaEngine.isInstagramUrl(validUrl) || INSTAGRAM_PATTERN.matcher(validUrl).find()) {
                 val expectedIntent = com.example.engine.extractor.multi.MediaIntentClassifier.classify(validUrl)

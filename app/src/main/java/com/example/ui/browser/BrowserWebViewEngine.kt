@@ -237,7 +237,7 @@ object BrowserWebViewEngine {
         pageTitle: String
     ): BrowserMediaCandidate? {
         val lower = reqUrl.lowercase()
-        val adHints = listOf("doubleclick.net", "googlesyndication", "google-analytics", "adservice", "/ads/", "/ad/")
+        val adHints = listOf("doubleclick.net", "googlesyndication", "google-analytics", "adservice", "/ads/", "/ad/", "/rsrc.php/", "static.cdninstagram.com/rsrc")
         if (adHints.any { lower.contains(it) }) return null
         val extMatch = mediaExtRegex.find(lower)?.groupValues?.getOrNull(1)?.lowercase()
         val looksLikeCdnVideo = staticMediaCdnHints.any { lower.contains(it) } &&

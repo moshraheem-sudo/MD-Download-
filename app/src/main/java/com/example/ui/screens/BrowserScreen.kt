@@ -2170,6 +2170,7 @@ private suspend fun fetchAndParseRealWebPage(url: String): LoadedWebPage? = with
                 val s = raw.trim()
                 if (s.startsWith("http", true) &&
                     !s.contains("googlevideo.com") &&
+                    !s.contains("/rsrc.php/") &&
                     !s.endsWith(".jpg", true) &&
                     !s.endsWith(".png", true) &&
                     s !in sniffedStreams

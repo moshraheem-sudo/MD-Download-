@@ -39,7 +39,8 @@ object BrowserMediaSnifferStore {
     private val adOrTrackerHints = listOf(
         "doubleclick.net", "googlesyndication", "google-analytics", "analytics.",
         "pixel.", "ads.", "/ad/", "/ads/", "adservice", "telemetry", "beacon",
-        "favicon.ico", "blank.gif", "1x1", "sprite", "emoji", "avatar_default"
+        "favicon.ico", "blank.gif", "1x1", "sprite", "emoji", "avatar_default",
+        "/rsrc.php/", "static.cdninstagram.com/rsrc"
     )
 
     fun markDrmDetected(pageUrl: String) {
