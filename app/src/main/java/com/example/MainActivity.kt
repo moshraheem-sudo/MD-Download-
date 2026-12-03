@@ -88,16 +88,15 @@ class MainActivity : ComponentActivity() {
 
             val currentScreen by viewModel.currentScreen.collectAsState()
             val activeCount by viewModel.activeCount.collectAsState()
-            val torrentViewModel: com.example.engine.torrent.TorrentViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
-            val allTorrents by torrentViewModel.allTorrents.collectAsState()
-            val activeTorrentsCount = allTorrents.count {
-                it.state == com.example.data.model.TorrentState.DOWNLOADING.name ||
-                    it.state == com.example.data.model.TorrentState.FETCHING_METADATA.name ||
-                    it.state == com.example.data.model.TorrentState.FINDING_PEERS.name ||
-                    it.state == com.example.data.model.TorrentState.CONNECTING.name ||
-                    it.state == com.example.data.model.TorrentState.CHECKING_FILES.name ||
-                    it.state == com.example.data.model.TorrentState.STALLED.name ||
-                    it.state == com.example.data.model.TorrentState.QUEUED.name
+            val pendingModularTorrentUri by viewModel.pendingTorrentUri.collectAsState()
+            val torrentContainer = androidx.compose.runtime.remember {
+                com.irq.torrent.service.TorrentModuleProvider.get(applicationContext)
+            }
+            val modularTasks by torrentContainer.orchestrator.tasks.collectAsState(initial = emptyList())
+            val activeTorrentsCount = modularTasks.count {
+                it.status.isActiveTransfer ||
+                    it.status == com.irq.torrent.core.model.TorrentStatus.QUEUED ||
+                    it.status == com.irq.torrent.core.model.TorrentStatus.WAITING_FOR_NETWORK
             }
             val language by viewModel.selectedLanguage.collectAsState()
             val themeMode by viewModel.themeMode.collectAsState()
@@ -171,11 +170,14 @@ class MainActivity : ComponentActivity() {
                         when (currentScreen) {
                             AppNavScreen.HOME -> HomeScreen(viewModel = viewModel, modifier = contentModifier)
                             AppNavScreen.BROWSER -> BrowserScreen(viewModel = viewModel, modifier = contentModifier)
-                            AppNavScreen.TORRENT -> com.example.ui.screens.TorrentScreen(
-                                torrentViewModel = torrentViewModel,
-                                onOpenMedia = { viewModel.playMedia(it) },
-                                modifier = contentModifier
-                            )
+                            AppNavScreen.TORRENT -> androidx.compose.foundation.layout.Box(modifier = contentModifier) {
+                                com.irq.torrent.ui.TorrentAppRoot(
+                                    container = torrentContainer,
+                                    incomingUri = pendingModularTorrentUri,
+                                    onConsumeIncomingUri = { viewModel.consumePendingTorrentUri() },
+                                    embeddedInHost = true
+                                )
+                            }
                             AppNavScreen.DOWNLOADS -> DownloadsScreen(viewModel = viewModel, modifier = contentModifier)
                             AppNavScreen.SETTINGS -> SettingsScreen(viewModel = viewModel, modifier = contentModifier)
                         }
@@ -193,13 +195,10 @@ class MainActivity : ComponentActivity() {
                         }
 
                         val pendingUri = incomingTorrentUri.value
-                        val pendingBytes = incomingTorrentBytes.value
-                        LaunchedEffect(pendingUri, pendingBytes) {
-                            if (pendingUri != null || pendingBytes != null) {
-                                torrentViewModel.setPendingTorrent(pendingUri, pendingBytes)
+                        LaunchedEffect(pendingUri) {
+                            if (pendingUri != null) {
+                                viewModel.openTorrentUri(android.net.Uri.parse(pendingUri))
                                 incomingTorrentUri.value = null
-                                incomingTorrentBytes.value = null
-                                viewModel.navigateTo(AppNavScreen.TORRENT)
                             }
                         }
                     }
@@ -231,11 +230,8 @@ class MainActivity : ComponentActivity() {
                 return
             }
             if (uriStr.endsWith(".torrent", ignoreCase = true) || intent.type == "application/x-bittorrent") {
-                val bytes = runCatching { contentResolver.openInputStream(dataUri)?.use { it.readBytes() } }.getOrNull()
-                if (bytes != null && bytes.isNotEmpty()) {
-                    incomingTorrentBytes.value = bytes
-                    return
-                }
+                incomingTorrentUri.value = uriStr
+                return
             }
         }
         if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {

@@ -55,6 +55,9 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
     private val _currentScreen = MutableStateFlow(AppNavScreen.HOME)
     val currentScreen: StateFlow<AppNavScreen> = _currentScreen.asStateFlow()
 
+    private val _pendingTorrentUri = MutableStateFlow<android.net.Uri?>(null)
+    val pendingTorrentUri: StateFlow<android.net.Uri?> = _pendingTorrentUri.asStateFlow()
+
     // Browser & Sniffer State
     private val _browserUrl = MutableStateFlow(com.example.util.BrowserSessionManager.getLastBrowserUrl(application))
     val browserUrl: StateFlow<String> = _browserUrl.asStateFlow()
@@ -174,6 +177,15 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun navigateTo(screen: AppNavScreen) {
         _currentScreen.value = screen
+    }
+
+    fun openTorrentUri(uri: android.net.Uri) {
+        _pendingTorrentUri.value = uri
+        _currentScreen.value = AppNavScreen.TORRENT
+    }
+
+    fun consumePendingTorrentUri() {
+        _pendingTorrentUri.value = null
     }
 
     fun setUrlInput(url: String) {

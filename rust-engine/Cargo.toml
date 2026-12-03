@@ -1,0 +1,38 @@
+[package]
+name = "irq-engine"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Rust native BitTorrent engine for IRQ Torrent using librqbit 9.1.0, Tokio, Rustls, and JNI-RS."
+
+[lib]
+name = "irq_engine"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+anyhow = "1.0"
+thiserror = "2.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.43", features = ["full"] }
+jni = "0.21"
+hex = "0.4"
+url = "2.5"
+
+# BitTorrent core stack (librqbit 9.1.0 ecosystem)
+librqbit = { version = "9.1.0", default-features = false, features = ["rustls", "http-api-client"] }
+librqbit-dht = "5.0"
+librqbit-peer-protocol = "4.0"
+librqbit-tracker-comms = "4.0"
+librqbit-utp = "0.6"
+
+# TLS / HTTP client (strict Rustls certificate verification)
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

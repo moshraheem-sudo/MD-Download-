@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_downloads">Downloads</string>
+    <string name="nav_completed">Completed</string>
+    <string name="nav_add">Add</string>
+    <string name="nav_settings">Settings</string>
+
+    <string name="downloads_title">IRQ Torrent</string>
+    <string name="downloads_subtitle">Swarm &amp; Transfer Console</string>
+    <string name="completed_title">Completed Files</string>
+    <string name="add_torrent_title">Add Torrent</string>
+    <string name="settings_title">Settings</string>
+    <string name="details_title">Torrent Details</string>
+
+    <string name="filter_all">All</string>
+    <string name="filter_active">Active</string>
+    <string name="filter_paused">Paused</string>
+    <string name="filter_error">Errors</string>
+
+    <string name="dht_nodes_format">DHT: %1$d nodes</string>
+    <string name="dht_disabled">DHT: Off</string>
+    <string name="active_count_format">%1$d active</string>
+    <string name="pause_all">Pause All</string>
+    <string name="resume_all">Resume All</string>
+
+    <string name="status_initializing">Initializing</string>
+    <string name="status_bootstrapping_dht">Bootstrapping DHT</string>
+    <string name="status_queued">Queued</string>
+    <string name="status_fetching_metadata">Searching for torrent metadata</string>
+    <string name="status_finding_peers">Finding Peers</string>
+    <string name="status_waiting_peers">Waiting for Peers</string>
+    <string name="status_checking">Verifying Files</string>
+    <string name="status_downloading">Downloading</string>
+    <string name="status_stalled">Stalled</string>
+    <string name="status_paused">Paused</string>
+    <string name="status_waiting_network">Waiting for Network</string>
+    <string name="status_disk_error">Disk / Storage Error</string>
+    <string name="status_seeding">Seeding</string>
+    <string name="status_completed">Completed</string>
+    <string name="status_error">Failed</string>
+    <string name="status_access_denied">Access Denied</string>
+
+    <string name="stall_no_network">No internet connectivity detected</string>
+    <string name="stall_waiting_dht">Bootstrapping DHT routing table</string>
+    <string name="stall_trackers_unreachable">Trackers unreachable; retrying with backoff</string>
+    <string name="stall_zero_seeds">0 active seeds in swarm right now</string>
+    <string name="stall_peers_choked">Connected peers not unchoking yet</string>
+    <string name="stall_disk_slow">Storage I/O or free-space constraint</string>
+    <string name="stall_metadata_timeout">Metadata exchange pending</string>
+    <string name="stall_verification_required">Piece integrity verification required</string>
+
+    <string name="label_seeds">Seeds</string>
+    <string name="label_peers">Peers</string>
+    <string name="label_eta">ETA</string>
+    <string name="label_eta_unknown">∞</string>
+    <string name="label_verified">Verified</string>
+    <string name="label_pieces_format">%1$d / %2$d pieces</string>
+
+    <string name="action_download">Download</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_restart">Restart</string>
+    <string name="action_open_file">Open File</string>
+    <string name="action_open_location">Open Location</string>
+    <string name="action_share">Share</string>
+    <string name="action_copy_path">Copy Path</string>
+    <string name="action_copy_hash">Copy Hash</string>
+    <string name="action_details">Details</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_recheck">Force Recheck</string>
+    <string name="action_reannounce">Reannounce</string>
+    <string name="action_seed_on">Start Seeding</string>
+    <string name="action_seed_off">Stop Seeding</string>
+
+    <string name="empty_downloads_title">No Active Torrents</string>
+    <string name="empty_downloads_desc">Import a .torrent file or paste a Magnet link to start fast peer-to-peer downloads saved to Download/IRQ Torrent/.</string>
+    <string name="empty_completed_title">No Completed Files Yet</string>
+    <string name="empty_completed_desc">Verified downloads exported to Download/IRQ Torrent/ will appear here ready to open or share.</string>
+
+    <string name="add_input_label">Magnet link or direct .torrent URL</string>
+    <string name="add_input_hint">magnet:?xt=urn:btih:... or https://.../file.torrent</string>
+    <string name="add_paste_clipboard">Paste Magnet from Clipboard</string>
+    <string name="add_import_file">Import .torrent File</string>
+    <string name="add_fetch_metadata">Fetch Metadata &amp; Files</string>
+    <string name="add_quick_magnet">Quick Start Magnet</string>
+    <string name="add_fetching_progress">Fetching metadata from swarm / DHT...</string>
+    <string name="add_preview_header">Metadata Preview</string>
+    <string name="add_select_all">Select All</string>
+    <string name="add_deselect_all">Deselect All</string>
+    <string name="add_sequential">Sequential Download</string>
+    <string name="add_save_destination">Save Destination</string>
+    <string name="add_start_download">Start Download</string>
+    <string name="add_preview_timeout_notice">File info not found yet. You can start downloading to keep searching sources in background.</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_cancel_preview">Cancel</string>
+    <string name="action_copy_diagnostics">Copy Diagnostics</string>
+
+    <string name="delete_dialog_title">Remove Torrent Task</string>
+    <string name="delete_dialog_message">Do you want to keep the downloaded files in storage or permanently delete them?</string>
+    <string name="delete_keep_files">Remove Task Only</string>
+    <string name="delete_with_files">Delete Task &amp; Files</string>
+    <string name="cancel">Cancel</string>
+    <string name="confirm">Confirm</string>
+    <string name="close">Close</string>
+
+    <string name="tab_overview">Overview</string>
+    <string name="tab_files">Files</string>
+    <string name="tab_trackers_peers">Trackers &amp; Peers</string>
+    <string name="tab_diagnostics">Diagnostics</string>
+
+    <string name="diag_session_engine">Session &amp; Engine</string>
+    <string name="diag_network_stack">Network &amp; IP Stack</string>
+    <string name="diag_flags">Torrent Flags</string>
+    <string name="diag_issues">Health &amp; Warnings</string>
+    <string name="diag_logs">Isolated Task Logs</string>
+    <string name="diag_share_report">Share Report</string>
+    <string name="diag_copy_report">Copy Report</string>
+    <string name="diag_no_issues">All swarm &amp; storage checks are healthy.</string>
+    <string name="diag_current_task">1. Current Task Statistics</string>
+    <string name="diag_global_session">2. Global Session Statistics</string>
+    <string name="diag_handle_lifecycle">3. Cumulative &amp; Handle Lifecycle</string>
+
+    <string name="settings_section_engine">Torrent Engine Backend</string>
+    <string name="engine_auto">Auto (Prefer Rust)</string>
+    <string name="engine_rust">Rust (librqbit 9.1.0)</string>
+    <string name="engine_legacy">Legacy (libtorrent4j)</string>
+    <string name="engine_rust_available">Native Rust engine library (libirq_engine.so) loaded and active.</string>
+    <string name="engine_rust_fallback">Native Rust library not bundled in this build; using libtorrent4j fallback automatically.</string>
+
+    <string name="settings_section_limits">Speed &amp; Connections</string>
+    <string name="settings_dl_limit">Download Limit (KB/s, 0 = Unlimited)</string>
+    <string name="settings_ul_limit">Upload Limit (KB/s, 0 = Unlimited)</string>
+    <string name="settings_max_conn">Max Connections</string>
+    <string name="settings_max_active">Max Active Downloads</string>
+
+    <string name="settings_section_protocols">Protocols &amp; Discovery</string>
+    <string name="settings_dht">DHT (Distributed Hash Table)</string>
+    <string name="settings_pex">PEX (Peer Exchange)</string>
+    <string name="settings_lsd">LSD (Local Service Discovery)</string>
+    <string name="settings_utp">uTP Transport</string>
+    <string name="settings_tcp">TCP Transport</string>
+    <string name="settings_ipv6">IPv6 Support</string>
+
+    <string name="settings_section_seeding">Seeding &amp; Background</string>
+    <string name="settings_stop_seeding">Stop Seeding After Completion</string>
+    <string name="settings_auto_boot">Auto-Resume After Reboot</string>
+
+    <string name="settings_section_storage">Storage Location</string>
+    <string name="settings_current_folder">Export Folder</string>
+    <string name="settings_default_folder">Public: Download/IRQ Torrent/</string>
+    <string name="settings_choose_folder">Change Folder (SAF)</string>
+    <string name="settings_reset_folder">Reset to Default</string>
+
+    <string name="settings_section_appearance">Appearance &amp; Language</string>
+    <string name="settings_theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="settings_language">Language</string>
+    <string name="lang_system">System</string>
+    <string name="lang_arabic">العربية</string>
+    <string name="lang_english">English</string>
+
+    <string name="settings_section_about">Engine, Integration &amp; Licenses</string>
+    <string name="settings_engine_info">Dual-engine Torrent core (Rust librqbit 9.1.0 + libtorrent4j 2.1.0-35). Modular architecture ready for IRQ Download.</string>
+    <string name="settings_licenses_button">Open-Source Licenses</string>
+    <string name="licenses_dialog_title">Open-Source Licenses</string>
+    <string name="licenses_dialog_body">• librqbit 9.1.0 (Apache-2.0)\n• libtorrent4j &amp; libtorrent (MIT / BSD-3-Clause)\n• Tokio (MIT)\n• jni-rs (MIT / Apache-2.0)\n• Serde &amp; Reqwest (MIT / Apache-2.0)\n• Rustls (Apache-2.0 / ISC / MIT)\n• LibreTorrent architectural reference (GPLv3 — clean-room independent Kotlin/Rust implementation)</string>
+
+    <string name="msg_path_copied">Path copied to clipboard</string>
+    <string name="msg_hash_copied">InfoHash copied to clipboard</string>
+    <string name="msg_report_copied">Diagnostic report copied</string>
+    <string name="msg_open_failed">No compatible app found to open this file</string>
+    <string name="msg_location_failed">Could not open folder directly on this device</string>
+    <string name="msg_tracker_added">Tracker added and reannounced</string>
+    <string name="add_tracker_hint">Add tracker URL (udp:// or https://)</string>
+    <string name="add_tracker_btn">Add</string>
+    <string name="priority_ignore">Ignore</string>
+    <string name="priority_low">Low</string>
+    <string name="priority_normal">Normal</string>
+    <string name="priority_high">High</string>
+    <string name="speed_limits_btn">Speed Limits</string>
+    <string name="save">Save</string>
+    <string name="no_trackers">No trackers listed (using DHT/PEX)</string>
+    <string name="no_peers">No peers currently connected</string>
+
+    <string name="src_searching_sources">Searching for download sources.</string>
+    <string name="src_no_available_sources">No sources currently connected.</string>
+    <string name="src_tracker_access_denied">Tracker denied access.</string>
+    <string name="src_all_trackers_unavailable">All trackers are unavailable.</string>
+    <string name="src_network_unavailable">Waiting for network connection.</string>
+    <string name="src_private_access_required">Private torrent requires authorized access.</string>
+    <string name="src_metadata_ready_awaiting_start">Torrent info is ready, download has not started yet.</string>
+    <string name="src_sources_available">Download sources connected.</string>
+    <string name="action_technical_details">Technical Details</string>
+    <string name="action_copy_diag_report">Copy Diagnostic Report</string>
+    <string name="label_private_torrent">Private</string>
+    <string name="label_public_torrent">Public</string>
+    <string name="label_unknown_privacy">Unknown</string>
+    <string name="diag_source_availability">Source &amp; Tracker Availability</string>
+</resources>

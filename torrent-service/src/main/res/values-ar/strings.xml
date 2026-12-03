@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_name">تنزيلات التورنت</string>
+    <string name="notif_channel_desc">التقدم والسرعة في الخلفية لملفات التورنت النشطة</string>
+    <string name="notif_downloading_title">جاري تنزيل %1$d ملف تورنت</string>
+    <string name="notif_seeding_title">جاري مشاركة %1$d ملف تورنت</string>
+    <string name="notif_idle_title">محرك IRQ Torrent نشط</string>
+    <string name="notif_idle_body">جاهز لروابط Magnet وملفات .torrent</string>
+    <string name="notif_action_pause_all">إيقاف الكل</string>
+    <string name="notif_action_resume_all">استئناف الكل</string>
+    <string name="notif_action_stop">إيقاف</string>
+    <string name="notif_fetching_metadata">جارٍ البحث عن معلومات التورنت</string>
+    <string name="notif_access_denied">المتتبع يرفض الوصول.</string>
+</resources>

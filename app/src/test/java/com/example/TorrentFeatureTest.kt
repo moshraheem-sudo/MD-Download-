@@ -249,4 +249,53 @@ class TorrentFeatureTest {
         assertTrue(diag.savePath.isNotBlank())
         assertTrue(diag.savePathWritable)
     }
+
+    @Test
+    fun testLegacyTorrentMigrationAdapterMigratesLegacyTasksSafely() = runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = AppDatabase.getInstance(ctx)
+        val legacyDao = db.torrentDao()
+        val legacyHash = "dddddddddddddddddddddddddddddddddddddddd"
+        legacyDao.upsertTorrent(
+            TorrentEntity(
+                infoHash = legacyHash,
+                name = "LegacyUbuntu.iso",
+                sourceUri = "magnet:?xt=urn:btih:$legacyHash",
+                saveDir = File(ctx.filesDir, "legacy_dl").absolutePath,
+                totalBytes = 2048L,
+                downloadedBytes = 1024L,
+                progressPercent = 50,
+                state = TorrentState.PAUSED.name
+            )
+        )
+        legacyDao.upsertFiles(
+            listOf(
+                com.example.data.model.TorrentFileEntity(
+                    infoHash = legacyHash,
+                    fileIndex = 0,
+                    relativePath = "ubuntu.iso",
+                    sizeBytes = 2048L,
+                    priority = 4,
+                    mimeCategory = "OTHER"
+                )
+            )
+        )
+
+        val hostConfig = com.irq.torrent.core.config.TorrentHostConfig(
+            databaseName = "test_migrated_torrents_db",
+            settingsStoreName = "test_migrated_torrent_settings"
+        )
+        val container = com.irq.torrent.service.TorrentModuleProvider.initialize(ctx, hostConfig)
+        ctx.getSharedPreferences("irq_legacy_torrent_migration", android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+
+        val count = com.example.engine.torrent.LegacyTorrentMigrationAdapter.migrateIfNeeded(ctx, container)
+        assertTrue(count >= 1)
+
+        val migrated = com.irq.torrent.storage.db.TorrentDatabase.getInstance(ctx, hostConfig.databaseName)
+            .torrentDao().getByInfoHash(legacyHash)
+        assertNotNull(migrated)
+        assertEquals("LegacyUbuntu.iso", migrated?.name)
+        assertEquals(com.irq.torrent.core.model.EngineBackendId.LEGACY_LIBTORRENT4J.name, migrated?.engineBackend)
+    }
 }

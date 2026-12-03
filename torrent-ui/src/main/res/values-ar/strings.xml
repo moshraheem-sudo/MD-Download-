@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_downloads">التنزيلات</string>
+    <string name="nav_completed">المكتملة</string>
+    <string name="nav_add">إضافة</string>
+    <string name="nav_settings">الإعدادات</string>
+
+    <string name="downloads_title">IRQ Torrent</string>
+    <string name="downloads_subtitle">إدارة التورنت والاتصالات</string>
+    <string name="completed_title">الملفات المكتملة</string>
+    <string name="add_torrent_title">إضافة تورنت</string>
+    <string name="settings_title">الإعدادات</string>
+    <string name="details_title">تفاصيل التورنت</string>
+
+    <string name="filter_all">الكل</string>
+    <string name="filter_active">النشطة</string>
+    <string name="filter_paused">المتوقفة</string>
+    <string name="filter_error">الأخطاء</string>
+
+    <string name="dht_nodes_format">DHT: %1$d عقدة</string>
+    <string name="dht_disabled">DHT: معطل</string>
+    <string name="active_count_format">%1$d نشط</string>
+    <string name="pause_all">إيقاف الكل</string>
+    <string name="resume_all">استئناف الكل</string>
+
+    <string name="status_initializing">جاري التهيئة</string>
+    <string name="status_bootstrapping_dht">جاري تهيئة DHT</string>
+    <string name="status_queued">في الانتظار</string>
+    <string name="status_fetching_metadata">جارٍ البحث عن معلومات التورنت</string>
+    <string name="status_finding_peers">البحث عن مصادر</string>
+    <string name="status_waiting_peers">بانتظار الأقران</string>
+    <string name="status_checking">جاري التحقق من الملفات</string>
+    <string name="status_downloading">جاري التنزيل</string>
+    <string name="status_stalled">متوقف مؤقتاً عن التقدم</string>
+    <string name="status_paused">متوقف مؤقتاً</string>
+    <string name="status_waiting_network">بانتظار الشبكة</string>
+    <string name="status_disk_error">خطأ في التخزين / المساحة</string>
+    <string name="status_seeding">جاري المشاركة</string>
+    <string name="status_completed">مكتمل</string>
+    <string name="status_error">فشل</string>
+    <string name="status_access_denied">مرفوض من المتتبع</string>
+
+    <string name="stall_no_network">لا يوجد اتصال نشط بالإنترنت</string>
+    <string name="stall_waiting_dht">جاري تهيئة جدول DHT</string>
+    <string name="stall_trackers_unreachable">المتتبعات لا تستجيب؛ إعادة المحاولة التلقائية جارية</string>
+    <string name="stall_zero_seeds">لا توجد مصادر نشطة متاحة حالياً</string>
+    <string name="stall_peers_choked">الأقران متصلون دون إرسال بيانات بعد</string>
+    <string name="stall_disk_slow">عائق في الكتابة على القرص أو مساحة التخزين</string>
+    <string name="stall_metadata_timeout">بانتظار استكمال البيانات الوصفية</string>
+    <string name="stall_verification_required">مطلوب التحقق من سلامة الأجزاء</string>
+
+    <string name="label_seeds">المصادر</string>
+    <string name="label_peers">الأقران</string>
+    <string name="label_eta">المتبقي</string>
+    <string name="label_eta_unknown">غير محدد</string>
+    <string name="label_verified">تم التحقق</string>
+    <string name="label_pieces_format">%1$d / %2$d قطعة</string>
+
+    <string name="action_download">تنزيل</string>
+    <string name="action_pause">إيقاف مؤقت</string>
+    <string name="action_resume">استئناف</string>
+    <string name="action_restart">إعادة تشغيل</string>
+    <string name="action_open_file">فتح الملف</string>
+    <string name="action_open_location">فتح المكان</string>
+    <string name="action_share">مشاركة</string>
+    <string name="action_copy_path">نسخ المسار</string>
+    <string name="action_copy_hash">نسخ المعرف</string>
+    <string name="action_details">التفاصيل</string>
+    <string name="action_delete">حذف</string>
+    <string name="action_recheck">إعادة التحقق</string>
+    <string name="action_reannounce">إعادة الاتصال</string>
+    <string name="action_seed_on">تفعيل المشاركة</string>
+    <string name="action_seed_off">إيقاف المشاركة</string>
+
+    <string name="empty_downloads_title">لا توجد تنزيلات نشطة</string>
+    <string name="empty_downloads_desc">استورد ملف .torrent أو الصق رابط Magnet لبدء التنزيل وحفظ الملفات في Download/IRQ Torrent/.</string>
+    <string name="empty_completed_title">لا توجد ملفات مكتملة بعد</string>
+    <string name="empty_completed_desc">ستظهر هنا الملفات المكتملة والمتحقق من سلامتها في مجلد Download/IRQ Torrent/.</string>
+
+    <string name="add_input_label">رابط Magnet أو رابط ملف .torrent مباشر</string>
+    <string name="add_input_hint">magnet:?xt=urn:btih:... أو https://.../file.torrent</string>
+    <string name="add_paste_clipboard">لصق Magnet من الحافظة</string>
+    <string name="add_import_file">استيراد ملف .torrent</string>
+    <string name="add_fetch_metadata">جلب المعلومات واختيار الملفات</string>
+    <string name="add_quick_magnet">بدء التنزيل المباشر</string>
+    <string name="add_fetching_progress">جاري جلب معلومات التورنت عبر DHT والأقران...</string>
+    <string name="add_preview_header">معاينة محتوى التورنت</string>
+    <string name="add_select_all">تحديد الكل</string>
+    <string name="add_deselect_all">إلغاء التحديد</string>
+    <string name="add_sequential">تنزيل متسلسل</string>
+    <string name="add_save_destination">مجلد الحفظ</string>
+    <string name="add_start_download">بدء التنزيل</string>
+    <string name="add_preview_timeout_notice">لم يتم العثور على معلومات الملف حتى الآن. يمكنك بدء التنزيل لمواصلة البحث عن المصادر في الخلفية</string>
+    <string name="action_retry">إعادة المحاولة</string>
+    <string name="action_cancel_preview">إلغاء</string>
+    <string name="action_copy_diagnostics">نسخ التشخيص</string>
+
+    <string name="delete_dialog_title">حذف مهمة التورنت</string>
+    <string name="delete_dialog_message">هل تريد الاحتفاظ بالملفات المحملة أم حذفها نهائياً من الجهاز؟</string>
+    <string name="delete_keep_files">حذف المهمة فقط</string>
+    <string name="delete_with_files">حذف المهمة والملفات</string>
+    <string name="cancel">إلغاء</string>
+    <string name="confirm">تأكيد</string>
+    <string name="close">إغلاق</string>
+
+    <string name="tab_overview">نظرة عامة</string>
+    <string name="tab_files">الملفات</string>
+    <string name="tab_trackers_peers">المتتبعات والأقران</string>
+    <string name="tab_diagnostics">التشخيص</string>
+
+    <string name="diag_session_engine">حالة الجلسة والمحرك</string>
+    <string name="diag_network_stack">الشبكة و IPv4 / IPv6</string>
+    <string name="diag_flags">أعلام التورنت (Flags)</string>
+    <string name="diag_issues">التنبيهات والمشكلات</string>
+    <string name="diag_logs">سجلات المهمة المعزولة</string>
+    <string name="diag_share_report">مشاركة التقرير</string>
+    <string name="diag_copy_report">نسخ التقرير</string>
+    <string name="diag_no_issues">جميع فحوصات الشبكة والتخزين سليمة.</string>
+    <string name="diag_current_task">1. إحصائيات المهمة الحالية</string>
+    <string name="diag_global_session">2. إحصائيات الجلسة العامة</string>
+    <string name="diag_handle_lifecycle">3. التراكم ودورة حياة الـ Handle</string>
+
+    <string name="settings_section_engine">نواة محرك التورنت</string>
+    <string name="engine_auto">تلقائي (يفضل Rust)</string>
+    <string name="engine_rust">Rust (librqbit 9.1.0)</string>
+    <string name="engine_legacy">التقليدي (libtorrent4j)</string>
+    <string name="engine_rust_available">مكتبة Rust الأصلية (libirq_engine.so) محمّلة وجاهزة.</string>
+    <string name="engine_rust_fallback">مكتبة Rust الأصلية غير مدمجة في هذه الحزمة؛ يتم التحويل تلقائياً إلى libtorrent4j.</string>
+
+    <string name="settings_section_limits">السرعة والاتصالات</string>
+    <string name="settings_dl_limit">حد سرعة التنزيل (KB/s، 0 = غير محدود)</string>
+    <string name="settings_ul_limit">حد سرعة الرفع (KB/s، 0 = غير محدود)</string>
+    <string name="settings_max_conn">الحد الأقصى للاتصالات</string>
+    <string name="settings_max_active">أقصى تنزيلات متزامنة</string>
+
+    <string name="settings_section_protocols">البروتوكولات والاكتشاف</string>
+    <string name="settings_dht">تفعيل DHT</string>
+    <string name="settings_pex">تفعيل تبادل الأقران (PEX)</string>
+    <string name="settings_lsd">اكتشاف الشبكة المحلية (LSD)</string>
+    <string name="settings_utp">بروتوكول uTP</string>
+    <string name="settings_tcp">بروتوكول TCP</string>
+    <string name="settings_ipv6">دعم IPv6</string>
+
+    <string name="settings_section_seeding">المشاركة والخلفية</string>
+    <string name="settings_stop_seeding">إيقاف المشاركة بعد الاكتمال</string>
+    <string name="settings_auto_boot">استئناف تلقائي بعد إعادة التشغيل</string>
+
+    <string name="settings_section_storage">مكان حفظ الملفات</string>
+    <string name="settings_current_folder">مجلد الحفظ الحالي</string>
+    <string name="settings_default_folder">المجلد العام: Download/IRQ Torrent/</string>
+    <string name="settings_choose_folder">تغيير مجلد الحفظ</string>
+    <string name="settings_reset_folder">استعادة الافتراضي</string>
+
+    <string name="settings_section_appearance">المظهر واللغة</string>
+    <string name="settings_theme">الوضع</string>
+    <string name="theme_system">النظام</string>
+    <string name="theme_light">فاتح</string>
+    <string name="theme_dark">داكن</string>
+    <string name="settings_language">اللغة</string>
+    <string name="lang_system">لغة النظام</string>
+    <string name="lang_arabic">العربية</string>
+    <string name="lang_english">English</string>
+
+    <string name="settings_section_about">المحرك والدمج والتراخيص</string>
+    <string name="settings_engine_info">نواة تورنت مزدوجة (Rust librqbit 9.1.0 + libtorrent4j 2.1.0-35) مصممة للدمج المستقبلي في IRQ Download.</string>
+    <string name="settings_licenses_button">تراخيص المصادر المفتوحة</string>
+    <string name="licenses_dialog_title">تراخيص المصادر المفتوحة</string>
+    <string name="licenses_dialog_body">• librqbit 9.1.0 (Apache-2.0)\n• libtorrent4j و libtorrent (MIT / BSD-3-Clause)\n• Tokio (MIT)\n• jni-rs (MIT / Apache-2.0)\n• Serde و Reqwest (MIT / Apache-2.0)\n• Rustls (Apache-2.0 / ISC / MIT)\n• الاستلهام المعماري من LibreTorrent (GPLv3 — تنفيذ مستقل نظيف بـ Kotlin/Rust)</string>
+
+    <string name="msg_path_copied">تم نسخ المسار إلى الحافظة</string>
+    <string name="msg_hash_copied">تم نسخ معرف التورنت</string>
+    <string name="msg_report_copied">تم نسخ تقرير التشخيص</string>
+    <string name="msg_open_failed">لا يوجد تطبيق مناسب لفتح هذا الملف</string>
+    <string name="msg_location_failed">تعذر فتح المجلد مباشرة على هذا الجهاز</string>
+    <string name="msg_tracker_added">تمت إضافة المتتبع وإعادة الاتصال</string>
+    <string name="add_tracker_hint">إضافة رابط متتبع (udp:// أو https://)</string>
+    <string name="add_tracker_btn">إضافة</string>
+    <string name="priority_ignore">تجاهل</string>
+    <string name="priority_low">منخفض</string>
+    <string name="priority_normal">عادي</string>
+    <string name="priority_high">مرتفع</string>
+    <string name="speed_limits_btn">حدود السرعة</string>
+    <string name="save">حفظ</string>
+    <string name="no_trackers">لا توجد متتبعات مسجلة (يعتمد على DHT/PEX)</string>
+    <string name="no_peers">لا يوجد أقران متصلون حالياً</string>
+
+    <string name="src_searching_sources">جارٍ البحث عن مصادر التنزيل.</string>
+    <string name="src_no_available_sources">لا توجد مصادر متصلة حاليًا.</string>
+    <string name="src_tracker_access_denied">المتتبع يرفض الوصول.</string>
+    <string name="src_all_trackers_unavailable">جميع المتتبعات غير متاحة.</string>
+    <string name="src_network_unavailable">بانتظار الاتصال بالشبكة.</string>
+    <string name="src_private_access_required">التورنت خاص ويتطلب صلاحية وصول.</string>
+    <string name="src_metadata_ready_awaiting_start">معلومات التورنت متاحة، ولكن التنزيل لم يبدأ.</string>
+    <string name="src_sources_available">تم العثور على مصادر متاحة للتنزيل.</string>
+    <string name="action_technical_details">التفاصيل التقنية</string>
+    <string name="action_copy_diag_report">نسخ تقرير التشخيص</string>
+    <string name="label_private_torrent">تورنت خاص</string>
+    <string name="label_public_torrent">تورنت عام</string>
+    <string name="label_unknown_privacy">نوع غير محدد</string>
+    <string name="diag_source_availability">توفر المصادر والمتتبعات</string>
+</resources>

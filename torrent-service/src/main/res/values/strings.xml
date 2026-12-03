@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_name">Torrent Transfers</string>
+    <string name="notif_channel_desc">Background progress and speed for active torrents</string>
+    <string name="notif_downloading_title">Downloading %1$d torrent(s)</string>
+    <string name="notif_seeding_title">Seeding %1$d torrent(s)</string>
+    <string name="notif_idle_title">IRQ Torrent Engine Active</string>
+    <string name="notif_idle_body">Ready for magnet links and .torrent files</string>
+    <string name="notif_action_pause_all">Pause All</string>
+    <string name="notif_action_resume_all">Resume All</string>
+    <string name="notif_action_stop">Stop</string>
+    <string name="notif_fetching_metadata">Searching for torrent metadata…</string>
+    <string name="notif_access_denied">Tracker refused access</string>
+</resources>

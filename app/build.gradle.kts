@@ -1,3 +1,5 @@
+import java.util.zip.ZipFile
+
 // import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
 
 plugins {
@@ -63,7 +65,30 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all {
+        if (System.getProperty("os.name").lowercase().contains("win")) {
+          val dllOut = layout.buildDirectory.file("jni-win/libtorrent4j.dll").get().asFile
+          if (!dllOut.exists()) {
+            val winJar = it.classpath.files.firstOrNull { f -> f.name.contains("libtorrent4j-windows") }
+            if (winJar != null) {
+              dllOut.parentFile.mkdirs()
+              ZipFile(winJar).use { zf ->
+                zf.getEntry("lib/x86_64/libtorrent4j.dll")?.let { entry ->
+                  zf.getInputStream(entry).use { inp -> dllOut.outputStream().use { out -> inp.copyTo(out) } }
+                }
+              }
+            }
+          }
+          if (dllOut.exists()) {
+            it.systemProperty("libtorrent4j.jni.path", dllOut.absolutePath)
+          }
+        }
+      }
+    }
+  }
   packaging {
     jniLibs {
       useLegacyPackaging = false
@@ -134,6 +159,11 @@ dependencies {
   implementation(libs.libtorrent4j.android.arm)
   implementation(libs.libtorrent4j.android.x8664)
   implementation(libs.libtorrent4j.android.x86)
+  implementation(project(":torrent-core"))
+  implementation(project(":torrent-diagnostics"))
+  implementation(project(":torrent-storage"))
+  implementation(project(":torrent-service"))
+  implementation(project(":torrent-ui"))
   // implementation(libs.play.services.location)
   implementation(libs.retrofit)
   // implementation(libs.androidx.media3.exoplayer)
@@ -145,6 +175,7 @@ dependencies {
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.robolectric)
+  testImplementation(libs.libtorrent4j.windows)
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
   androidTestImplementation(libs.androidx.espresso.core)

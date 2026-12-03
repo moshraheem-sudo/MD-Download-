@@ -24,4 +24,11 @@ dependencyResolutionManagement {
 
 rootProject.name = "MD Download"
 
-include(":app")
+include(
+  ":app",
+  ":torrent-core",
+  ":torrent-diagnostics",
+  ":torrent-storage",
+  ":torrent-service",
+  ":torrent-ui",
+)
