@@ -33,7 +33,8 @@ data class BrowserMediaCandidate(
     val detectedAt: Long = System.currentTimeMillis(),
     val audioStreamUrl: String? = null,
     val videoCodec: String? = null,
-    val audioCodec: String? = null
+    val audioCodec: String? = null,
+    val requestHeaders: Map<String, String> = emptyMap()
 ) {
     val kind: BrowserCandidateKind get() = when {
         isCoverOrThumbnail -> BrowserCandidateKind.THUMBNAIL

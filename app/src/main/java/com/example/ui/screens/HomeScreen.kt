@@ -191,14 +191,6 @@ fun HomeScreen(
             }
         }
 
-        // Responsive 4-Column Supported Platforms Grid Card (with local vector logos, collapsible)
-        item {
-            com.example.ui.components.SupportedPlatformsCard(
-                onOpenUrl = { url -> viewModel.openInBrowser(url) },
-                onOpenTorrent = { viewModel.navigateTo(AppNavScreen.TORRENT) }
-            )
-        }
-
         // Auto-detected Facebook URL from clipboard banner
         if (!detectedClipboardFbUrl.isNullOrBlank()) {
             item {
@@ -656,6 +648,14 @@ fun HomeScreen(
                     }
                 }
             }
+        }
+
+        // Responsive 4-Column Supported Platforms Grid Card (placed below URL & analysis card)
+        item {
+            com.example.ui.components.SupportedPlatformsCard(
+                onOpenUrl = { url -> viewModel.openInBrowser(url) },
+                onOpenTorrent = { viewModel.navigateTo(AppNavScreen.TORRENT) }
+            )
         }
 
         // Playlist / Batch Selection Card

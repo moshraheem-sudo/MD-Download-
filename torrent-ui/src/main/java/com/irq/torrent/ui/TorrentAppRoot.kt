@@ -40,7 +40,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -178,7 +180,15 @@ fun TorrentAppRoot(
                             restoreState = true
                           }
                         },
-                        text = { Text(stringResource(labelRes), maxLines = 1) },
+                        text = {
+                          Text(
+                              text = stringResource(labelRes),
+                              maxLines = 1,
+                              softWrap = false,
+                              overflow = TextOverflow.Ellipsis,
+                              fontSize = 11.sp
+                          )
+                        },
                         modifier = Modifier.testTag("nav_${route::class.simpleName}")
                     )
                   }

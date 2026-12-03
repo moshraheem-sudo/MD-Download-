@@ -22,6 +22,9 @@ class BrowserMediaIntelligenceEngine(
     },
     private val validate: suspend (String, String) -> MediaValidationResult = { url, page ->
         runInterruptible(Dispatchers.IO) { MediaValidationEngine.validateRemoteStream(url, page) }
+    },
+    private val validateWithHeaders: suspend (String, String, Map<String, String>) -> MediaValidationResult = { url, page, headers ->
+        runInterruptible(Dispatchers.IO) { MediaValidationEngine.validateRemoteStream(url, page, headers) }
     }
 ) {
     data class State(
@@ -109,7 +112,8 @@ class BrowserMediaIntelligenceEngine(
                 f.protocol.contains("m3u8") || f.protocol.contains("dash") || f.containerFormat in listOf("m3u8", "mpd"),
                 s.page.mediaId, navigationId = s.navigationId,
                 contentId = if (f.mediaType == MediaType.IMAGE && !cover) f.streamUrl else s.page.key,
-                audioStreamUrl = f.audioStreamUrl, videoCodec = f.videoCodec, audioCodec = f.audioCodec)
+                audioStreamUrl = f.audioStreamUrl, videoCodec = f.videoCodec, audioCodec = f.audioCodec,
+                requestHeaders = f.requestHeaders)
             accept(c, s, strategy, run)
         }
         if (current(s, run) && complete(s)) {
@@ -122,7 +126,10 @@ class BrowserMediaIntelligenceEngine(
         if (!current(s, run) || BrowserMediaSnifferStore.isDrmDetected(s.page.url)) return
         if (Regex("""\.(ts|m4s)(?:[?#]|$)""", RegexOption.IGNORE_CASE).containsMatchIn(c.streamUrl)) { reject("SEGMENT"); return }
         if (c.streamUrl.contains("savetube.vip/resolve") || c.streamUrl.contains("loader.to/")) { reject("INDIRECT_RESOLVER"); return }
-        val checked = probes.withPermit { validate(c.streamUrl, c.pageUrl) }
+        val checked = probes.withPermit {
+            if (c.requestHeaders.isNotEmpty()) validateWithHeaders(c.streamUrl, c.pageUrl, c.requestHeaders)
+            else validate(c.streamUrl, c.pageUrl)
+        }
         if (!current(s, run)) return
         val kind = checked.detectedType
         val image = kind in setOf("JPEG", "PNG", "WEBP")

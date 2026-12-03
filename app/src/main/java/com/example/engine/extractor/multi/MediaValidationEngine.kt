@@ -131,7 +131,11 @@ object MediaValidationEngine {
         return ct.contains("text/html") || ct.contains("application/xhtml+xml")
     }
 
-    fun validateRemoteStream(streamUrl: String, sourceUrl: String): MediaValidationResult {
+    fun validateRemoteStream(
+        streamUrl: String,
+        sourceUrl: String,
+        requestHeaders: Map<String, String> = emptyMap()
+    ): MediaValidationResult {
         val safeUrl = SecurityGuard.sanitizeExternalUrl(streamUrl)
             ?: return MediaValidationResult(isValid = false, reason = "رابط غير صالح أو غير آمن.")
 
@@ -149,6 +153,11 @@ object MediaValidationEngine {
                 .url(safeUrl)
                 .header("Range", "bytes=0-511")
             MediaSessionManager.applyHeaders(reqBuilder, safeUrl, sourceUrl)
+            for ((hk, hv) in requestHeaders) {
+                if (hk.isNotBlank() && hv.isNotBlank() && !hk.equals("Range", true) && !hk.equals("Cookie", true)) {
+                    reqBuilder.header(hk, hv)
+                }
+            }
 
             probeClient.newCall(reqBuilder.build()).execute().use { resp ->
                 val ct = resp.header("Content-Type")?.lowercase().orEmpty()
@@ -192,8 +201,11 @@ object MediaValidationEngine {
                     )
                 }
 
+                val isMediaMime = ct.startsWith("video/") || ct.startsWith("audio/") || ct.startsWith("image/") ||
+                    ct.contains("mpegurl") || ct.contains("dash+xml")
                 MediaValidationResult(
-                    isValid = magicType in setOf("MP4", "WEBM", "HLS", "DASH", "MP3", "OGG", "JPEG", "PNG", "WEBP"),
+                    isValid = magicType in setOf("MP4", "WEBM", "HLS", "DASH", "MP3", "OGG", "JPEG", "PNG", "WEBP") ||
+                        (isMediaMime && magicType == "BINARY"),
                     statusCode = resp.code,
                     contentType = ct,
                     contentLength = if (resp.code == 206) cr.substringAfterLast('/', "").toLongOrNull() ?: -1L else cl,

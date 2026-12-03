@@ -115,7 +115,16 @@ object YtDlpFallbackEngine {
         if (isRuntimeInitialized) {
             var tempCookieFile: File? = null
             try {
-                val request = YoutubeDLRequest(targetUrl).apply {
+                val isYouTube = targetUrl.contains("youtube.com", true) || targetUrl.contains("youtu.be", true)
+                val cleanTarget = if (isYouTube) {
+                    val vidId = Regex("""(?:v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{11})""").find(targetUrl)?.groupValues?.getOrNull(1)
+                    if (!vidId.isNullOrBlank()) {
+                        if (targetUrl.contains("/shorts/", true)) "https://www.youtube.com/shorts/$vidId"
+                        else "https://www.youtube.com/watch?v=$vidId"
+                    } else targetUrl
+                } else targetUrl
+
+                val request = YoutubeDLRequest(cleanTarget).apply {
                     addOption("--dump-single-json")
                     addOption("--no-warnings")
                     addOption("--no-playlist")
@@ -123,8 +132,12 @@ object YtDlpFallbackEngine {
                         val qjs = File(dir, "libqjs.so")
                         if (qjs.canExecute()) addOption("--js-runtimes", "quickjs:" + qjs.absolutePath)
                     }
-                    addOption("--user-agent", MediaSessionManager.MOBILE_UA)
-                    addOption("--referer", sourceUrl)
+                    if (isYouTube) {
+                        addOption("--extractor-args", "youtube:player_client=android_vr,android,ios,web")
+                    } else {
+                        addOption("--user-agent", MediaSessionManager.MOBILE_UA)
+                        addOption("--referer", sourceUrl)
+                    }
                     addOption("--socket-timeout", "12")
                     addOption("--retries", "1")
                     if (cookies.isNotEmpty() && ctx != null) {
@@ -219,7 +232,21 @@ object YtDlpFallbackEngine {
                     val protocol = f.optString("protocol", "https").lowercase()
                     val size = f.optLong("filesize", f.optLong("filesize_approx", 0L)).coerceAtLeast(0L)
 
+                    if (ext == "mhtml" || f.optString("format_note").equals("storyboard", true)) continue
                     if (!hasAudio && !hasVideo) continue
+                    val headersObj = f.optJSONObject("http_headers")
+                    val headersMap = buildMap {
+                        if (headersObj != null) {
+                            val keys = headersObj.keys()
+                            while (keys.hasNext()) {
+                                val hk = keys.next()
+                                val hv = headersObj.optString(hk)
+                                if (hk.isNotBlank() && hv.isNotBlank() && !hk.equals("Cookie", true)) {
+                                    put(hk, hv)
+                                }
+                            }
+                        }
+                    }
                     val mediaType = when {
                         !hasVideo && hasAudio -> MediaType.AUDIO
                         ext in setOf("jpg", "jpeg", "png", "webp") -> MediaType.IMAGE
@@ -248,7 +275,8 @@ object YtDlpFallbackEngine {
                             videoCodec = vcodec.takeIf { it != "none" && it.isNotBlank() },
                             audioCodec = acodec.takeIf { it != "none" && it.isNotBlank() },
                             width = width,
-                            height = height
+                            height = height,
+                            requestHeaders = headersMap
                         )
                     )
                 }
