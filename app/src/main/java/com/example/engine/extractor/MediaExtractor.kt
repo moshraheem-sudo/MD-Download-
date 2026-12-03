@@ -128,7 +128,12 @@ object MediaExtractor {
             if (TIKTOK_PATTERN.matcher(validUrl).find() || validUrl.contains("tiktok.com", true)) {
                 val tiktokResult = extractTikTok(validUrl)
                 if (tiktokResult.isSuccess) {
-                    return@withContext tiktokResult
+                    val sanitized = com.example.engine.extractor.multi.MultiEngineCoordinator
+                        .sanitizeMetadataFormats(tiktokResult.getOrNull()!!, validUrl)
+                    if (sanitized != null) {
+                        com.example.engine.extractor.multi.MultiEngineCoordinator.recordSuccess("TikTok")
+                        return@withContext Result.success(sanitized)
+                    }
                 }
             }
 
@@ -214,10 +219,24 @@ object MediaExtractor {
             // 10. Direct media stream probe (Direct media files e.g. .mp4, .mp3, .m4a, .webm, .jpg)
             val directResult = probeGenericMedia(validUrl)
             if (directResult.isSuccess) {
+                com.example.engine.extractor.multi.MultiEngineCoordinator.recordSuccess("Direct")
                 return@withContext directResult
             }
 
+            // 11. Level-2 Multi-Engine Fallback (yt-dlp JSON bridge + HTML/JSON Rehydration)
+            val resolved = com.example.engine.extractor.multi.SmartUrlResolver.resolve(validUrl)
+            if (resolved != null) {
+                val fallbackResult = com.example.engine.extractor.multi.MultiEngineCoordinator.runFallback(resolved)
+                if (fallbackResult.isSuccess) {
+                    return@withContext fallbackResult
+                }
+            }
+
             val fallbackErr = IllegalArgumentException("تعذر استخراج الوسائط من هذا الرابط. يرجى التحقق من أن الرابط عام وصالح.")
+            com.example.engine.extractor.multi.MultiEngineCoordinator.recordFailure(
+                resolved?.platform ?: "Universal",
+                fallbackErr.message ?: "Extraction failed"
+            )
             com.example.util.ErrorDiagnosticsHelper.recordError("EXTRACTION", validUrl, fallbackErr)
             Result.failure(fallbackErr)
         } catch (e: Exception) {
@@ -231,8 +250,9 @@ object MediaExtractor {
      * ------------------------------------------------------------------------- */
     private suspend fun extractTikTok(url: String): Result<MediaMetadata> {
         return try {
-            // First resolve redirects in case of vm.tiktok.com, vt.tiktok.com or /t/
-            val canonicalUrl = if (url.contains("vt.tiktok.com") || url.contains("vm.tiktok.com") || url.contains("/t/")) {
+            // 1. Resolve short/share links (vt.tiktok.com, vm.tiktok.com, /t/) via SSRF-safe SmartUrlResolver
+            val resolved = com.example.engine.extractor.multi.SmartUrlResolver.resolve(url)
+            val canonicalUrl = resolved?.canonicalUrl ?: if (url.contains("vt.tiktok.com") || url.contains("vm.tiktok.com") || url.contains("/t/")) {
                 resolveRedirects(url)
             } else {
                 url
@@ -447,10 +467,20 @@ object MediaExtractor {
                 }
             }
 
-            // Fallback: oEmbed or generic probe
-            fallbackTikTokOEmbed(url)
+            // Fallback: Level-2 TikTok HTML Rehydration / yt-dlp bridge (NEVER return webpage URL as streamUrl)
+            val resolvedInfo = com.example.engine.extractor.multi.SmartUrlResolver.resolve(url)
+                ?: com.example.engine.extractor.multi.ResolvedUrlInfo(
+                    sourceUrl = url,
+                    canonicalUrl = canonicalUrl,
+                    platform = "TikTok",
+                    isShortLink = true,
+                    contentHint = "VIDEO"
+                )
+            val fallbackRes = com.example.engine.extractor.multi.MultiEngineCoordinator.runFallback(resolvedInfo)
+            if (fallbackRes.isSuccess) return fallbackRes
+            Result.failure(Exception("تعذر استخراج رابط الوسائط المباشر من TikTok. يرجى المحاولة عبر المتصفح المدمج."))
         } catch (e: Exception) {
-            fallbackTikTokOEmbed(url)
+            Result.failure(Exception("تعذر استخراج رابط الوسائط المباشر من TikTok: ${e.localizedMessage}"))
         }
     }
 
@@ -461,46 +491,8 @@ object MediaExtractor {
     }
 
     private fun fallbackTikTokOEmbed(url: String): Result<MediaMetadata> {
-        return try {
-            val encoded = URLEncoder.encode(url, StandardCharsets.UTF_8.toString())
-            val oembedUrl = "https://www.tiktok.com/oembed?url=$encoded"
-            val request = Request.Builder()
-                .url(oembedUrl)
-                .header("User-Agent", MOBILE_USER_AGENT)
-                .build()
-
-            val response = httpClient.newCall(request).execute()
-            val body = response.body?.string() ?: ""
-            response.close()
-
-            val json = JSONObject(body)
-            val title = json.optString("title").ifBlank { "TikTok Video" }
-            val author = json.optString("author_name").ifBlank { "TikTok User" }
-            val thumb = json.optString("thumbnail_url")
-
-            Result.success(
-                MediaMetadata(
-                    url = url,
-                    title = title,
-                    author = author,
-                    durationSeconds = 15L,
-                    thumbnailUrl = thumb.ifBlank { null },
-                    formats = listOf(
-                        MediaFormatOption(
-                            formatId = "tt_fallback_video",
-                            mediaType = MediaType.VIDEO,
-                            label = "HD MP4 Video",
-                            resolutionOrQuality = "HD",
-                            containerFormat = "mp4",
-                            estimatedSizeBytes = 12_000_000L,
-                            streamUrl = url
-                        )
-                    )
-                )
-            )
-        } catch (e: Exception) {
-            Result.failure(Exception("Unable to extract TikTok video. Please verify the URL."))
-        }
+        // Removed unsafe webpage-as-stream fallback; webpage URLs must never be passed as video streamUrl.
+        return Result.failure(Exception("تعذر استخراج رابط الفيديو المباشر من TikTok."))
     }
 
     /* -------------------------------------------------------------------------

@@ -553,6 +553,108 @@ fun SettingsScreen(
             }
         }
 
+        // Section: Multi-Engine Management Center
+        item {
+            SettingsSectionHeader(title = "مركز إدارة المحركات")
+        }
+
+        item {
+            val fallbackEnabled by com.example.engine.extractor.multi.MultiEngineCoordinator.fallbackEnabled.collectAsState()
+            val engineRecords by com.example.engine.extractor.multi.MultiEngineCoordinator.records.collectAsState()
+            var showEngineCenterDialog by remember { mutableStateOf(false) }
+
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                com.example.engine.extractor.multi.MultiEngineCoordinator.init(context)
+            }
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_engine_center_card"),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CompactEngineSwitchRow(
+                        title = "تفعيل المحرك الاحتياطي (Level-2 Fallback)",
+                        subtitle = "تشغيل YtDlpFallbackEngine تلقائياً عند تعطل المحرك الأساسي (${com.example.engine.extractor.multi.YtDlpFallbackEngine.ENGINE_VERSION})",
+                        checked = fallbackEnabled,
+                        onCheckedChange = { enabled ->
+                            com.example.engine.extractor.multi.MultiEngineCoordinator.setFallbackEnabled(context, enabled)
+                        },
+                        rowTag = "engine_fallback_row",
+                        switchTag = "engine_fallback_switch"
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "حالة yt-dlp المحلي: ${if (com.example.engine.extractor.multi.YtDlpFallbackEngine.isLocalYtDlpBinaryAvailable()) "متوفر" else "جسر Kotlin المدمج"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = { showEngineCenterDialog = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text("عرض حالة المحركات (${engineRecords.size})", fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+
+            if (showEngineCenterDialog) {
+                AlertDialog(
+                    onDismissRequest = { showEngineCenterDialog = false },
+                    title = {
+                        Text("مركز إدارة المحركات", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    },
+                    text = {
+                        androidx.compose.foundation.lazy.LazyColumn(
+                            modifier = Modifier.fillMaxWidth().height(360.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(engineRecords.size) { idx ->
+                                val rec = engineRecords[idx]
+                                val lastOk = if (rec.lastSuccessAtMs > 0L) {
+                                    java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(rec.lastSuccessAtMs))
+                                } else {
+                                    "لم يُختبر بعد"
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(rec.platform, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                        Text("الأساسي: ${rec.primaryEngine}", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("الاحتياطي: ${rec.fallbackEngine} (${if (rec.fallbackEnabled) "مفعل" else "معطل"})", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("الإصدار: ${rec.version} | آخر نجاح: $lastOk", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+                                        if (!rec.lastFailureReason.isNullOrBlank()) {
+                                            Text("آخر فشل: ${rec.lastFailureReason}", fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showEngineCenterDialog = false }) {
+                            Text("إغلاق")
+                        }
+                    }
+                )
+            }
+        }
+
         // Section: Storage & Data
         item {
             SettingsSectionHeader(title = stringResource(R.string.section_storage))

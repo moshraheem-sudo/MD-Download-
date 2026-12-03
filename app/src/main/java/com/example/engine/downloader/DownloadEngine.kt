@@ -311,59 +311,38 @@ class DownloadEngine(
                 }
             }
 
-            val browserUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+            // Pre-download Webpage/Share URL Guard: never let a TikTok/social webpage URL enter the byte-stream downloader directly
+            if (com.example.engine.extractor.multi.MediaValidationEngine.isWebpageShareUrl(activeDownloadUrl, currentItem.sourceUrl)) {
+                val recovered = com.example.engine.extractor.multi.SmartRecoveryEngine.recoverStreamUrl(
+                    item = currentItem,
+                    currentStreamUrl = activeDownloadUrl,
+                    isYouTube = isYouTubeItem
+                )
+                if (!recovered.isNullOrBlank() &&
+                    !com.example.engine.extractor.multi.MediaValidationEngine.isWebpageShareUrl(recovered, currentItem.sourceUrl)
+                ) {
+                    activeDownloadUrl = recovered
+                    currentItem = currentItem.copy(downloadUrl = activeDownloadUrl)
+                    downloadDao.update(currentItem)
+                } else {
+                    throw IllegalStateException("الرابط يشير إلى صفحة ويب وليس رابط وسائط مباشر.")
+                }
+            }
+
             fun buildStreamRequest(urlToFetch: String, rangeStart: Long): Request {
                 val reqBuilder = Request.Builder()
                     .url(urlToFetch)
-                    .header("User-Agent", browserUserAgent)
-                    .header("Accept", "*/*")
                     .header("Accept-Encoding", "identity")
                     .header("Connection", "keep-alive")
 
-                val reqHost = runCatching { URI(urlToFetch).host?.lowercase() }.getOrNull() ?: ""
-                val sourceHost = runCatching { URI(currentItem.sourceUrl).host?.lowercase() }.getOrNull() ?: ""
-
-                if (reqHost.contains("savetube.vip") || reqHost.contains("savetube.me")) {
-                    reqBuilder.header("Origin", "https://yt-mp4.net")
-                    reqBuilder.header("Referer", "https://yt-mp4.net/")
-                } else if (reqHost.contains("youtube.com") || reqHost.contains("googlevideo.com")) {
-                    reqBuilder.header("Origin", "https://www.youtube.com")
-                    reqBuilder.header("Referer", "https://www.youtube.com/")
-                } else if (reqHost.contains("okcdn.ru") || reqHost.contains("mycdn.me") || reqHost.contains("ok.ru")) {
-                    reqBuilder.header("Referer", "https://ok.ru/")
-                    reqBuilder.header("Origin", "https://ok.ru")
-                } else if (reqHost.contains("fbcdn.net") || reqHost.contains("facebook.com")) {
-                    reqBuilder.header("Referer", "https://www.facebook.com/")
-                } else if (currentItem.sourceUrl.startsWith("http", ignoreCase = true)) {
-                    reqBuilder.header("Referer", currentItem.sourceUrl)
-                }
+                com.example.engine.extractor.multi.MediaSessionManager.applyHeaders(
+                    builder = reqBuilder,
+                    streamUrl = urlToFetch,
+                    sourceUrl = currentItem.sourceUrl
+                )
 
                 if (rangeStart > 0) {
                     reqBuilder.header("Range", "bytes=$rangeStart-")
-                }
-
-                // Media CDNs (like fbcdn.net, okcdn.ru, mycdn.me, googlevideo.com, etc.) use signed URLs with tokens in the query string.
-                // Sending foreign/login session cookies to these CDNs triggers HTTP 403 Forbidden or 400 Bad Request!
-                val isStaticMediaCdn = reqHost.contains("fbcdn.net") ||
-                        reqHost.contains("okcdn.ru") ||
-                        reqHost.contains("mycdn.me") ||
-                        reqHost.contains("googlevideo.com") ||
-                        reqHost.contains("twimg.com") ||
-                        reqHost.contains("tiktokcdn.com") ||
-                        reqHost.contains("pinimg.com") ||
-                        reqHost.contains("savetube.vip")
-
-                if (!isStaticMediaCdn) {
-                    val directCookie = com.example.util.BrowserSessionManager.getCookieHeaderForUrl(urlToFetch)
-                    if (directCookie != null) {
-                        reqBuilder.header("Cookie", directCookie)
-                    } else if (reqHost.isNotBlank() && sourceHost.isNotBlank() &&
-                        (reqHost == sourceHost || reqHost.endsWith(".$sourceHost") || sourceHost.endsWith(".$reqHost"))
-                    ) {
-                        com.example.util.BrowserSessionManager.getCookieHeaderForUrl(currentItem.sourceUrl)?.let { cookie ->
-                            reqBuilder.header("Cookie", cookie)
-                        }
-                    }
                 }
                 return reqBuilder.build()
             }
@@ -386,21 +365,11 @@ class DownloadEngine(
 
                     if (!response.isSuccessful && response.code != 206) {
                         response.close()
-                        var refreshedUrl: String? = null
-                        if (isYouTubeItem) {
-                            refreshedUrl = SaveTubeYouTubeEngine.resolveYouTubeStreamForDownload(
-                                streamUrl = "",
-                                sourceUrl = currentItem.sourceUrl.ifBlank { activeDownloadUrl },
-                                isAudio = currentItem.mediaType == MediaType.AUDIO,
-                                preferredQuality = currentItem.quality
-                            )
-                        } else if (currentItem.sourceUrl.startsWith("http", true)) {
-                            FacebookMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
-                            OdnoklassnikiMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
-                            DailymotionMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
-                            val freshMeta = MediaExtractor.extract(currentItem.sourceUrl).getOrNull()
-                            refreshedUrl = selectMatchingFormatUrl(freshMeta, currentItem)
-                        }
+                        val refreshedUrl = com.example.engine.extractor.multi.SmartRecoveryEngine.recoverStreamUrl(
+                            item = currentItem,
+                            currentStreamUrl = activeDownloadUrl,
+                            isYouTube = isYouTubeItem
+                        )
 
                         if (!refreshedUrl.isNullOrBlank() && refreshedUrl != activeDownloadUrl) {
                             activeDownloadUrl = refreshedUrl
@@ -418,23 +387,23 @@ class DownloadEngine(
                     }
 
                     val contentType = response.header("Content-Type")?.lowercase() ?: ""
-                    if (contentType.contains("text/html") && currentItem.containerFormat != "html") {
+                    if (com.example.engine.extractor.multi.MediaValidationEngine.isHtmlContentType(contentType) && currentItem.containerFormat != "html") {
                         response.close()
-                        if (currentItem.sourceUrl.startsWith("http", true)) {
-                            FacebookMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
-                            OdnoklassnikiMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
-                            DailymotionMediaExtractionEngine.invalidateCache(currentItem.sourceUrl)
-                            val freshMeta = MediaExtractor.extract(currentItem.sourceUrl).getOrNull()
-                            val refreshed = selectMatchingFormatUrl(freshMeta, currentItem)
-                            if (!refreshed.isNullOrBlank() && refreshed != activeDownloadUrl) {
-                                activeDownloadUrl = refreshed
-                                currentItem = currentItem.copy(downloadUrl = activeDownloadUrl)
-                                downloadDao.update(currentItem)
-                                response = httpClient.newCall(buildStreamRequest(activeDownloadUrl, 0L)).execute()
-                            }
+                        val refreshed = com.example.engine.extractor.multi.SmartRecoveryEngine.recoverStreamUrl(
+                            item = currentItem,
+                            currentStreamUrl = activeDownloadUrl,
+                            isYouTube = isYouTubeItem
+                        )
+                        if (!refreshed.isNullOrBlank() && refreshed != activeDownloadUrl) {
+                            activeDownloadUrl = refreshed
+                            currentItem = currentItem.copy(downloadUrl = activeDownloadUrl)
+                            downloadDao.update(currentItem)
+                            response = httpClient.newCall(buildStreamRequest(activeDownloadUrl, 0L)).execute()
                         }
                         val retryContentType = response.header("Content-Type")?.lowercase() ?: ""
-                        if ((!response.isSuccessful && response.code != 206) || retryContentType.contains("text/html")) {
+                        if ((!response.isSuccessful && response.code != 206) ||
+                            com.example.engine.extractor.multi.MediaValidationEngine.isHtmlContentType(retryContentType)
+                        ) {
                             response.close()
                             throw IllegalStateException("Stream link expired or returned HTML webpage.")
                         }
