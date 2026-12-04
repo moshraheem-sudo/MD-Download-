@@ -343,7 +343,9 @@ fun BrowserScreen(
         navigateToPage(prev, recordHistory = false)
     }
 
-    val currentMedia = browserMedia.filter { it.pageUrl == activeTargetUrl }
+    // WebView may redirect or change the URL inside a page without updating the address state.
+    // The extractor uses the observed navigation URL, so match by its navigation token.
+    val currentMedia = BrowserMediaSnifferStore.visibleForNavigation(browserMedia, analysis.navigationId)
     val badgeCount = currentMedia.distinctBy { BrowserMediaSnifferStore.contentKey(it) }.size
     val hasValidMedia = badgeCount > 0 && !drmBlockedOnPage
 

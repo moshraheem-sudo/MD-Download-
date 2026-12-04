@@ -76,6 +76,8 @@ object BrowserMediaSnifferStore {
 
     fun isCurrent(url: String, token: Long) = token == navigationId && normalizeKey(url) == activePage
     fun contentKey(c: BrowserMediaCandidate): String = c.contentId.ifBlank { c.mediaIdHint }.ifBlank { c.streamUrl }
+    fun visibleForNavigation(candidates: List<BrowserMediaCandidate>, token: Long): List<BrowserMediaCandidate> =
+        candidates.filter { it.navigationId == token && isCurrent(it.pageUrl, token) }
     private fun publish() { _media.value = candidatesByStream.values.filter { !it.isCoverOrThumbnail }.sortedBy { it.id } }
 
     private val candidatesByStream = ConcurrentHashMap<String, BrowserMediaCandidate>()
