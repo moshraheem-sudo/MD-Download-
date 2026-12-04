@@ -325,6 +325,8 @@ object YtDlpFallbackEngine {
                             audioCodec = acodec.takeIf { it != "none" && it.isNotBlank() },
                             width = width,
                             height = height,
+                            frameRate = f.optDouble("fps", 0.0),
+                            audioBitrateKbps = f.optDouble("abr", 0.0),
                             requestHeaders = headersMap
                         )
                     )

@@ -1306,9 +1306,17 @@ fun BrowserScreen(
                 currentMedia.groupBy { BrowserMediaSnifferStore.contentKey(it) }.forEach { (_, formats) ->
                     item { Text(formats.first().title, fontWeight = FontWeight.Bold) }
                     items(formats.sortedBy { it.mediaType.ordinal }, key = { it.streamUrl }) { format ->
-                        val audio = formats.firstOrNull { it.mediaType == MediaType.AUDIO && it.containerFormat in listOf("m4a", "mp4") &&
-                            (it.audioCodec == null || it.audioCodec.startsWith("mp4a")) }
-                        val pairedAudio = if (format.hasVideo && !format.hasAudio && format.containerFormat == "mp4") audio?.streamUrl else null
+                        val audio = formats.filter { candidate ->
+                            candidate.mediaType == MediaType.AUDIO && when (format.containerFormat) {
+                                "mp4" -> candidate.containerFormat in listOf("m4a", "mp4") &&
+                                    (candidate.audioCodec == null || candidate.audioCodec.startsWith("mp4a"))
+                                "webm" -> candidate.containerFormat == "webm" &&
+                                    (candidate.audioCodec == null || candidate.audioCodec.startsWith("opus"))
+                                else -> false
+                            }
+                        }.maxByOrNull { it.estimatedSizeBytes }
+                        val pairedAudio = if (format.hasVideo && !format.hasAudio &&
+                            (analysis.page.platform == "YouTube" || format.containerFormat == "mp4")) audio?.streamUrl else null
                         val canDownload = format.containerFormat != "mpd" && !drmBlockedOnPage
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1321,7 +1329,9 @@ fun BrowserScreen(
                                         streamUrl = format.streamUrl, mediaType = format.mediaType,
                                         quality = format.qualityLabel, containerFormat = format.containerFormat,
                                         thumbnailUrl = format.thumbnailUrl, estimatedSizeBytes = format.estimatedSizeBytes,
-                                        audioStreamUrl = pairedAudio, requestHeaders = format.requestHeaders)
+                                        audioStreamUrl = pairedAudio, requestHeaders = format.requestHeaders,
+                                        selectedFormatId = format.id, extractionEngine = analysis.strategy,
+                                        selectedProtocol = if (format.isManifest) format.containerFormat else "https")
                                     showDownloadSheet = false
                                 }) { Text("بدء التنزيل") }
                             }

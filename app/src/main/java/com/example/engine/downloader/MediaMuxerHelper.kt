@@ -79,7 +79,7 @@ object MediaMuxerHelper {
     }
 
     /**
-     * Muxes a video-only MP4 file and an audio-only M4A/MP4 file into [outputFile].
+     * Muxes separate video and audio tracks into an MP4 or WebM output.
      * Returns true on success.
      */
     fun muxVideoAndAudio(videoFile: File, audioFile: File, outputFile: File): Boolean {
@@ -108,7 +108,9 @@ object MediaMuxerHelper {
             val audioFormat: MediaFormat = audioExtractor.getTrackFormat(audioTrackIndex)
 
             if (outputFile.exists()) outputFile.delete()
-            muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val outputFormat = if (outputFile.extension.equals("webm", true))
+                MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM else MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
+            muxer = MediaMuxer(outputFile.absolutePath, outputFormat)
 
             val muxVideoTrack = muxer.addTrack(videoFormat)
             val muxAudioTrack = muxer.addTrack(audioFormat)
