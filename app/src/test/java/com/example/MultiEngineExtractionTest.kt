@@ -105,7 +105,7 @@ class MultiEngineExtractionTest {
               "duration": 120,
               "thumbnail": "https://cdn.example.com/thumb.jpg",
               "formats": [
-                {"format_id":"18","ext":"mp4","height":360,"vcodec":"avc1","acodec":"mp4a","url":"https://cdn.example.com/v360.mp4","filesize":5000000},
+                {"format_id":"18","ext":"mp4","height":360,"vcodec":"avc1","acodec":"mp4a","url":"https://cdn.example.com/v360.mp4","filesize":5000000,"http_headers":{"User-Agent":"yt-dlp-agent","Referer":"https://www.youtube.com/","Cookie":"private-cookie"}},
                 {"format_id":"140","ext":"m4a","vcodec":"none","acodec":"mp4a","url":"https://cdn.example.com/audio.m4a","filesize":1500000},
                 {"format_id":"bad","ext":"mp4","vcodec":"avc1","acodec":"mp4a","url":"https://vt.tiktok.com/ZSsCnepfo/"}
               ]
@@ -117,6 +117,30 @@ class MultiEngineExtractionTest {
         val meta = res.getOrNull()!!
         assertEquals(2, meta.formats.size)
         assertTrue(meta.formats.none { it.streamUrl.contains("vt.tiktok.com") })
+        assertEquals("yt-dlp-agent", meta.formats.first().requestHeaders["User-Agent"])
+        assertFalse(meta.formats.first().requestHeaders.containsKey("Cookie"))
+    }
+
+    @Test
+    fun persistedStreamHeadersKeepYouTubeContextAndExcludeCredentials() {
+        val encoded = MediaSessionManager.encodeDownloadHeaders(
+            mapOf(
+                "User-Agent" to "yt-dlp-agent",
+                "Referer" to "https://www.youtube.com/",
+                "Cookie" to "private-cookie",
+                "Authorization" to "private-token",
+                "X-Internal-Token" to "private-value"
+            )
+        )
+
+        assertEquals(
+            mapOf(
+                "User-Agent" to "yt-dlp-agent",
+                "Referer" to "https://www.youtube.com/"
+            ),
+            MediaSessionManager.decodeDownloadHeaders(encoded)
+        )
+        assertTrue(MediaSessionManager.encodeDownloadHeaders(emptyMap()).isEmpty())
     }
 
     @Test

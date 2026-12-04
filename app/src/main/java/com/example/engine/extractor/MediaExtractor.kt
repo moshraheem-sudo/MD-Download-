@@ -250,6 +250,14 @@ object MediaExtractor {
                 if (ytResult.isSuccess) {
                     return@withContext ytResult
                 }
+                ytResult.onFailure { error ->
+                    com.example.engine.extractor.multi.MultiEngineCoordinator.recordFailure(
+                        "YouTube",
+                        error.localizedMessage ?: "YouTube extraction failed"
+                    )
+                    com.example.util.ErrorDiagnosticsHelper.recordError("EXTRACTION", validUrl, error)
+                }
+                return@withContext ytResult
             }
 
             // 9. Universal Extractor Registry (Reddit, Vimeo, Archive.org, Wikimedia, VK, Rumble, SoundCloud, Bilibili, Tumblr, Snapchat)
@@ -1885,6 +1893,33 @@ object MediaExtractor {
      * 8. YouTube Extractor (oEmbed Metadata + Multi-Quality Cloud Engine + Direct Piped Host)
      * ------------------------------------------------------------------------- */
     private suspend fun extractYouTube(validUrl: String, videoId: String): Result<MediaMetadata> {
+        val cleanWatchUrl = if (videoId.isNotBlank()) {
+            "https://www.youtube.com/watch?v=$videoId"
+        } else {
+            validUrl
+        }
+        val cookies = com.example.util.BrowserSessionManager.getCookieMapForDomain(cleanWatchUrl)
+        val extracted = com.example.engine.extractor.multi.YtDlpFallbackEngine.executeWithYtDlp(
+            targetUrl = cleanWatchUrl,
+            sourceUrl = validUrl,
+            cookies = cookies,
+            cookieDomain = ".youtube.com",
+            processId = "irq-youtube-extract-${videoId.ifBlank { "url" }}"
+        )
+        return extracted.map { metadata ->
+            metadata.copy(
+                url = validUrl,
+                canonicalUrl = cleanWatchUrl,
+                extractorName = "YtDlpFallbackEngine",
+                formats = metadata.formats.map { it.copy(extractorName = "YtDlpFallbackEngine") }
+            )
+        }.recoverCatching { error ->
+            throw IllegalStateException("yt-dlp YouTube extraction failed (${error.javaClass.simpleName}).", error)
+        }
+    }
+
+    @Suppress("unused")
+    private suspend fun extractYouTubeLegacy(validUrl: String, videoId: String): Result<MediaMetadata> {
         return try {
             val cleanWatchUrl = if (videoId.isNotBlank()) {
                 "https://www.youtube.com/watch?v=$videoId"

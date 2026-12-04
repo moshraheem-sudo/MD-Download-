@@ -31,7 +31,8 @@ class ExampleUnitTest {
     val report = com.example.util.ErrorDiagnosticsHelper.formatExtractionBugReport(testUrl, "Empty HLS playlist (HTTP 403)")
     assertTrue(report.contains("Platform: Dailymotion"))
     assertTrue(report.contains("Empty HLS playlist (HTTP 403)"))
-    assertTrue(report.contains(testUrl))
+    assertFalse(report.contains(testUrl))
+    assertTrue(report.contains("Source Host: www.dailymotion.com"))
   }
 
   @Test

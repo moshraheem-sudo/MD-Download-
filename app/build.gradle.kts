@@ -20,6 +20,10 @@ android {
     targetSdk = 36
     versionCode = 24
     versionName = "2.4"
+    val buildCommit = providers.exec {
+      commandLine("git", "rev-parse", "--short=12", "HEAD")
+    }.standardOutput.asText.get().trim().ifBlank { "unknown" }
+    buildConfigField("String", "BUILD_COMMIT", "\"$buildCommit\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -161,6 +165,7 @@ dependencies {
   implementation(libs.libtorrent4j.android.x8664)
   implementation(libs.libtorrent4j.android.x86)
   implementation(libs.youtubedl.android.library)
+  implementation(libs.youtubedl.android.ffmpeg)
   implementation(project(":torrent-core"))
   implementation(project(":torrent-diagnostics"))
   implementation(project(":torrent-storage"))
@@ -177,6 +182,7 @@ dependencies {
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.robolectric)
+  testImplementation(libs.okhttp3.mockwebserver)
   testImplementation(libs.libtorrent4j.windows)
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)

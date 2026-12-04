@@ -4,6 +4,7 @@ import com.example.data.model.MediaType
 import com.example.engine.extractor.MediaExtractor
 import com.example.engine.extractor.instagram.InstagramUnifiedMediaEngine
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -34,6 +35,28 @@ class InstagramEngineTest {
         // Accept valid CDN URLs
         assertTrue(InstagramUnifiedMediaEngine.isValidMediaCdnUrl("https://scontent.cdninstagram.com/v/t50/video.mp4"))
         assertTrue(InstagramUnifiedMediaEngine.isValidMediaCdnUrl("https://scontent-iad3-1.fbcdn.net/v/photo.jpg"))
+    }
+
+    @Test
+    fun imageCandidateSelectionPrefersOriginalAspectAndHighestMatchingResolution() {
+        val candidates = JSONArray(
+            """
+            [
+              {"url":"https://scontent.cdninstagram.com/square.jpg","width":1080,"height":1080},
+              {"url":"https://scontent.cdninstagram.com/full.jpg","width":960,"height":1200},
+              {"url":"https://scontent.cdninstagram.com/small.jpg","width":640,"height":800}
+            ]
+            """.trimIndent()
+        )
+
+        assertEquals(
+            "https://scontent.cdninstagram.com/full.jpg",
+            InstagramUnifiedMediaEngine.selectBestImageCandidateUrl(
+                candidates = candidates,
+                originalWidth = 1200,
+                originalHeight = 1500
+            )
+        )
     }
 
     @Test

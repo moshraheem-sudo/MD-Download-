@@ -84,7 +84,11 @@ fun SettingsScreen(
     val dailymotionEngineEnabled by viewModel.dailymotionEngineEnabled.collectAsState()
     val storageInfo by viewModel.storageInfo.collectAsState()
     val torrentSettings by torrentViewModel.settings.collectAsState()
+    val latestDownloadDiagnostics by com.example.engine.downloader.DownloadDiagnosticsStore.latest.collectAsState()
     var torrentEngineEnabled by remember { mutableStateOf(com.example.util.FeatureFlags.isTorrentEngineEnabled(context)) }
+    var youtubeDownloadMode by remember {
+        mutableStateOf(com.example.engine.downloader.YouTubeDownloadSettings.getMode(context))
+    }
 
     var showClearConfirmDialog by remember { mutableStateOf(false) }
 
@@ -244,6 +248,20 @@ fun SettingsScreen(
                                     .testTag("theme_system_chip")
                             )
                         }
+                    }
+                    Text(
+                        text = "الاستخراج: yt-dlp • تنزيل YouTube: ${youtubeDownloadMode.name} • الاحتياطي: yt-dlp عند عدم دعم البروتوكول",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    latestDownloadDiagnostics?.let { latest ->
+                        Text(
+                            text = "آخر نتيجة تنزيل: ${latest.downloadEngine} / ${latest.result}" +
+                                (latest.failureReason?.let { " • السبب: $it" } ?: ""),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (latest.result == "FAILED") MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -592,13 +610,42 @@ fun SettingsScreen(
                         switchTag = "engine_fallback_switch"
                     )
 
+                    Text(
+                        text = "محرك تنزيل YouTube",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf(
+                            com.example.engine.downloader.YouTubeDownloadMode.AUTOMATIC to "تلقائي",
+                            com.example.engine.downloader.YouTubeDownloadMode.NATIVE to "Native",
+                            com.example.engine.downloader.YouTubeDownloadMode.YT_DLP to "yt-dlp"
+                        ).forEach { (mode, label) ->
+                            FilterChip(
+                                selected = youtubeDownloadMode == mode,
+                                onClick = {
+                                    youtubeDownloadMode = mode
+                                    com.example.engine.downloader.YouTubeDownloadSettings.setMode(context, mode)
+                                },
+                                label = { Text(label, fontSize = 10.5.sp) },
+                                modifier = Modifier.testTag("youtube_download_engine_${mode.name.lowercase()}")
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "yt-dlp: " + com.example.engine.extractor.multi.YtDlpFallbackEngine.getStatusSummary() + " • " + com.example.engine.extractor.multi.YtDlpFallbackEngine.getVersionSummary(),
+                            text = "yt-dlp: " + com.example.engine.extractor.multi.YtDlpFallbackEngine.getStatusSummary() +
+                                " • " + com.example.engine.extractor.multi.YtDlpFallbackEngine.getVersionSummary() +
+                                " • FFmpeg: " + com.example.engine.extractor.multi.YtDlpFallbackEngine.getFfmpegStatus(),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f)

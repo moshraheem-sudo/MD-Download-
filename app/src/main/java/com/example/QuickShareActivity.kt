@@ -74,6 +74,7 @@ import com.example.data.model.MediaMetadata
 import com.example.data.model.MediaType
 import com.example.engine.downloader.DownloadEngine
 import com.example.engine.downloader.MediaMuxerHelper
+import com.example.engine.extractor.multi.MediaSessionManager
 import com.example.engine.extractor.MediaExtractor
 import com.example.ui.components.UniversalMediaOptionsContent
 import com.example.ui.theme.MediaFlowTheme
@@ -131,7 +132,11 @@ class QuickShareActivity : ComponentActivity() {
                                 totalBytes = format.estimatedSizeBytes,
                                 downloadedBytes = 0L,
                                 progressPercent = 0,
-                                status = DownloadStatus.QUEUED
+                                status = DownloadStatus.QUEUED,
+                                requestHeadersJson = MediaSessionManager.encodeDownloadHeaders(format.requestHeaders),
+                                selectedFormatId = format.formatId,
+                                extractionEngine = format.extractorName.ifBlank { meta.extractorName },
+                                selectedProtocol = format.protocol
                             )
                             val id = db.downloadDao().insert(item)
                             downloadEngine.startDownload(id)
@@ -160,7 +165,11 @@ class QuickShareActivity : ComponentActivity() {
                                     totalBytes = format.estimatedSizeBytes,
                                     downloadedBytes = 0L,
                                     progressPercent = 0,
-                                    status = DownloadStatus.QUEUED
+                                    status = DownloadStatus.QUEUED,
+                                    requestHeadersJson = MediaSessionManager.encodeDownloadHeaders(format.requestHeaders),
+                                    selectedFormatId = format.formatId,
+                                    extractionEngine = format.extractorName.ifBlank { meta.extractorName },
+                                    selectedProtocol = format.protocol
                                 )
                                 val id = db.downloadDao().insert(item)
                                 downloadEngine.startDownload(id)

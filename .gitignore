@@ -19,3 +19,6 @@ debug.keystore
 
 **/build/
 remix-remix-irq-torrent-downloader/
+
+/rust-engine/target/
+/IRQ_Download_*.apk

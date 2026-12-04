@@ -186,7 +186,7 @@ fun TorrentAppRoot(
                               maxLines = 1,
                               softWrap = false,
                               overflow = TextOverflow.Ellipsis,
-                              fontSize = 11.sp
+                              fontSize = if (route == SettingsRoute) 9.sp else 11.sp
                           )
                         },
                         modifier = Modifier.testTag("nav_${route::class.simpleName}")

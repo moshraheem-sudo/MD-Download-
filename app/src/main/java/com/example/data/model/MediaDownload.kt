@@ -1,5 +1,6 @@
 package com.example.data.model
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -102,5 +103,13 @@ data class MediaDownload(
     val eta: String = "--:--",
     val errorMessage: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
-    val completedAt: Long? = null
+    val completedAt: Long? = null,
+    @ColumnInfo(defaultValue = "''")
+    val requestHeadersJson: String = "",
+    @ColumnInfo(defaultValue = "''")
+    val selectedFormatId: String = "",
+    @ColumnInfo(defaultValue = "''")
+    val extractionEngine: String = "",
+    @ColumnInfo(defaultValue = "''")
+    val selectedProtocol: String = ""
 )
