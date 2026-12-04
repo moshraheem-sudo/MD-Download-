@@ -182,8 +182,8 @@ class LibTorrent4jEngine(
   override fun getEngineVersion(): String = resolveVersionString()
 
   private fun resolveVersionString(): String =
-      runCatching { "libtorrent4j 2.1.0-35 (libtorrent ${LibTorrent.version()})" }
-          .getOrDefault("libtorrent4j 2.1.0-35")
+      runCatching { "libtorrent4j 2.1.0-39 (libtorrent ${LibTorrent.version()})" }
+          .getOrDefault("libtorrent4j 2.1.0-39")
 
   override suspend fun start(config: TorrentSessionConfig): Unit =
       withContext(ioDispatcher) {
@@ -328,7 +328,7 @@ class LibTorrent4jEngine(
           require(ti.isValid) { "Invalid torrent metadata" }
           val infoHash = ti.infoHash().toHex().lowercase(Locale.ROOT)
           val files = extractFiles(ti)
-          val trackers = extractTrackersFromInfo(ti)
+          val trackers = extractTrackersFromInfo(torrentBytes)
           val specVersion = TorrentVersionDetector.detectFromTorrentBytes(torrentBytes)
           val isPrivate = runCatching { ti.swig().priv() }.getOrDefault(false)
           MagnetMetadataPreview(
@@ -338,7 +338,7 @@ class LibTorrent4jEngine(
               files = files,
               trackers = trackers,
               torrentBytes = torrentBytes,
-              magnetUri = ti.makeMagnetUri(),
+              magnetUri = makeMagnetUri(ti, trackers),
               specVersion = specVersion,
               isPrivate = isPrivate,
           )
@@ -542,6 +542,12 @@ class LibTorrent4jEngine(
               val params = atp ?: add_torrent_params()
               params.set_ti(ti.swig())
               params.setSave_path(saveDir.absolutePath)
+              val torrentTrackers = extractTrackersFromInfo(effectiveTorrentBytes)
+              if (torrentTrackers.isNotEmpty()) {
+                params.setTrackers(org.libtorrent4j.swig.string_vector().apply {
+                  torrentTrackers.forEach { add(it) }
+                })
+              }
               val priorities =
                   if (request.filePriorities.isNotEmpty()) {
                     mapPriorities(request.filePriorities, ti.numFiles())
@@ -1316,22 +1322,20 @@ class LibTorrent4jEngine(
       val epNextRaw = endpointInfo?.let { runCatching { it.get_next_announce() }.getOrNull() }
       val nextAnnounce =
           when {
-            epNextRaw != null && epNextRaw > nowMs ->
-                ((epNextRaw - nowMs + 500L) / 1000L).coerceIn(1L, 7L * 86_400L)
+            epNextRaw != null && remainingAnnounceSeconds(epNextRaw) > 0L ->
+                remainingAnnounceSeconds(epNextRaw).coerceAtMost(7L * 86_400L)
             statusNextAnnounceSec > 0L -> statusNextAnnounceSec
             else -> 0L
           }
       val epMinRaw = endpointInfo?.let { runCatching { it.get_min_announce() }.getOrNull() }
-      val epMinRemainingSec =
-          if (epMinRaw != null && epMinRaw > nowMs) {
-            ((epMinRaw - nowMs + 500L) / 1000L).coerceIn(1L, 86_400L)
-          } else {
-            0L
-          }
+      val epMinRemainingSec = epMinRaw?.let(::remainingAnnounceSeconds)?.coerceAtMost(86_400L) ?: 0L
       if (epMinRemainingSec > 0L && !minCache.containsKey(url)) {
         minCache[url] = epMinRemainingSec
       }
-      val minAnnounce = minCache[url] ?: epMinRemainingSec
+      // A successful reply may leave libtorrent's minimum deadline at its previous value.
+      // The scheduled next announce is a safe cooldown bound in that case.
+      val minAnnounce = minCache[url] ?: epMinRemainingSec.takeIf { it > 0L }
+          ?: nextAnnounce.takeIf { okMap[url] != null }?.coerceAtMost(20L) ?: 0L
       val status =
           cached?.first
               ?: when {
@@ -1724,10 +1728,10 @@ class LibTorrent4jEngine(
   ): MagnetMetadataPreview {
     val infoHash = ti.infoHash().toHex().lowercase(Locale.ROOT)
     val files = extractFiles(ti)
-    val infoTrackers = extractTrackersFromInfo(ti)
+    val torrentBytes = extractTorrentBytes(ti)
+    val infoTrackers = torrentBytes?.let(::extractTrackersFromInfo).orEmpty()
     val handleTrackers = runCatching { th.trackers().map { it.url() } }.getOrDefault(emptyList())
     val mergedTrackers = (infoTrackers + handleTrackers + fallbackTrackers).distinct()
-    val torrentBytes = extractTorrentBytes(ti)
     val specVersion =
         if (torrentBytes != null) TorrentVersionDetector.detectFromTorrentBytes(torrentBytes)
         else if (!magnetUri.isNullOrBlank()) TorrentVersionDetector.detectFromMagnet(magnetUri)
@@ -1740,7 +1744,7 @@ class LibTorrent4jEngine(
         files = files,
         trackers = mergedTrackers,
         torrentBytes = torrentBytes,
-        magnetUri = magnetUri ?: ti.makeMagnetUri(),
+        magnetUri = magnetUri ?: makeMagnetUri(ti, mergedTrackers),
         specVersion = specVersion,
         isPrivate = isPrivate,
     )
@@ -1760,11 +1764,32 @@ class LibTorrent4jEngine(
         Vectors.byte_vector2bytes(root.bencode())
       }.getOrNull()
 
-  private fun extractTrackersFromInfo(ti: TorrentInfo): List<String> {
-    return runCatching {
-      val vec = ti.swig().internal_trackers()
-      (0 until vec.size.toInt()).mapNotNull { i -> vec.get(i).url }.distinct()
-    }.getOrDefault(emptyList())
+  private fun extractTrackersFromInfo(torrentBytes: ByteArray): List<String> =
+      runCatching {
+        val root = org.libtorrent4j.swig.bdecode_node()
+        val error = error_code()
+        if (org.libtorrent4j.swig.bdecode_node.bdecode(Vectors.bytes2byte_vector(torrentBytes), root, error) != 0) {
+          return@runCatching emptyList<String>()
+        }
+        val announce = root.dict_find_string_value_ex("announce").takeIf { it.isNotBlank() }
+        val tiers = root.dict_find_list_ex("announce-list")
+        val tierUrls = if (tiers.type() == org.libtorrent4j.swig.bdecode_node.type_t.list_t) {
+          (0 until tiers.list_size()).flatMap { tierIndex ->
+            val tier = tiers.list_at(tierIndex)
+            if (tier.type() != org.libtorrent4j.swig.bdecode_node.type_t.list_t) emptyList()
+            else (0 until tier.list_size()).mapNotNull { index ->
+              tier.list_string_value_at_ex(index).takeIf { it.isNotBlank() }
+            }
+          }
+        } else emptyList()
+        (listOfNotNull(announce) + tierUrls).distinct()
+      }.getOrDefault(emptyList())
+
+  private fun makeMagnetUri(ti: TorrentInfo, trackers: List<String>): String {
+    val hash = ti.infoHash().toHex().lowercase(Locale.ROOT)
+    val name = java.net.URLEncoder.encode(ti.name(), "UTF-8")
+    val trackerArgs = trackers.joinToString("") { "&tr=${java.net.URLEncoder.encode(it, "UTF-8")}" }
+    return "magnet:?xt=urn:btih:$hash&dn=$name$trackerArgs"
   }
 
   private fun extractFiles(ti: TorrentInfo): List<TorrentFileItem> {
@@ -2477,8 +2502,8 @@ class LibTorrent4jEngine(
       val entry = th.trackers().firstOrNull { it.url() == url } ?: return
       val epMinRaw =
           entry.endpoints().firstOrNull()?.swig()?.get_infohash_v1()?.get_min_announce() ?: return
-      if (epMinRaw > nowMs) {
-        val sec = ((epMinRaw - nowMs + 500L) / 1000L).coerceIn(1L, 86_400L)
+      if (remainingAnnounceSeconds(epMinRaw) > 0L) {
+        val sec = remainingAnnounceSeconds(epMinRaw).coerceAtMost(86_400L)
         trackerMinIntervalSecCache.getOrPut(infoHash) { ConcurrentHashMap() }[url] = sec
       }
     }
@@ -2490,13 +2515,18 @@ class LibTorrent4jEngine(
       th.trackers()
           .mapNotNull { entry ->
             val epMin = entry.endpoints().firstOrNull()?.swig()?.get_infohash_v1()?.get_min_announce()
-            if (epMin != null && epMin > nowMs) {
-              ((epMin - nowMs + 500L) / 1000L).coerceIn(1L, 86_400L)
+            if (epMin != null && remainingAnnounceSeconds(epMin) > 0L) {
+              remainingAnnounceSeconds(epMin).coerceAtMost(86_400L)
             } else {
               null
             }
           }
           .maxOrNull() ?: 0L
     }.getOrDefault(0L)
+  }
+
+  private fun remainingAnnounceSeconds(nativeDeadlineMs: Long): Long {
+    val remainingMs = nativeDeadlineMs - System.nanoTime() / 1_000_000L
+    return if (remainingMs > 0L) (remainingMs + 999L) / 1_000L else 0L
   }
 }

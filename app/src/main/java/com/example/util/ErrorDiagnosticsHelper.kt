@@ -5,10 +5,16 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.widget.Toast
+import com.example.BuildConfig
 import com.example.data.model.MediaDownload
+import com.example.engine.downloader.DownloadDiagnosticsStore
+import com.example.engine.downloader.DownloadFailureClassifier
+import com.example.engine.downloader.MediaMuxerHelper
+import com.example.engine.extractor.multi.MediaSessionManager
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.net.URI
 import java.util.concurrent.ConcurrentLinkedDeque
 
 /**
@@ -88,23 +94,58 @@ object ErrorDiagnosticsHelper {
 
     fun formatDownloadBugReport(item: MediaDownload): String {
         val matched = findLatestForUrl(item.sourceUrl)
+        val diagnostics = DownloadDiagnosticsStore.get(item.id)
+        val tracks = item.downloadUrl.split(MediaMuxerHelper.MUX_SEPARATOR, limit = 2)
+        val expiryTimes = tracks.mapNotNull(DownloadFailureClassifier::expiryTimestampMs)
+        val expiryStatus = diagnostics?.urlExpiryStatus?.takeIf { it != "NOT_CHECKED" }
+            ?: when {
+                expiryTimes.isEmpty() -> "NOT_DECLARED"
+                expiryTimes.any { it <= (matched?.timestampMs ?: System.currentTimeMillis()) } -> "EXPIRED_AT_FAILURE"
+                else -> "FUTURE_AT_FAILURE"
+            }
+        val videoFormatId = safeFormatId(item.selectedFormatId)
+            ?: extractItag(tracks.firstOrNull().orEmpty())
+        val audioFormatId = tracks.getOrNull(1)?.let(::extractItag)
+        val extra = matched?.extra.orEmpty()
+        val httpStatus = diagnostics?.httpStatus ?: extraValue(extra, "httpStatus")?.toIntOrNull()
         val timeStr = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(matched?.timestampMs ?: System.currentTimeMillis()))
         val deviceStr = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, SDK ${Build.VERSION.SDK_INT})"
 
         return buildString {
             appendLine("=== IRQ Download Bug Report ===")
+            appendLine("App Version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            appendLine("Build Commit: ${BuildConfig.BUILD_COMMIT}")
             appendLine("Time: $timeStr")
             appendLine("Device: $deviceStr")
             appendLine("Stage: ${matched?.stage ?: "DOWNLOAD"}")
             appendLine("Platform: ${detectPlatform(item.sourceUrl.ifBlank { item.downloadUrl })}")
+            appendLine("Source Host: ${safeHost(item.sourceUrl)}")
+            appendLine("Media ID: ${extractYouTubeId(item.sourceUrl) ?: "unknown"}")
             appendLine("Title: ${item.title}")
             appendLine("MediaType: ${item.mediaType.name} | Quality: ${item.quality} | Format: ${item.containerFormat}")
-            appendLine("Source URL: ${item.sourceUrl}")
-            appendLine("Stream URL: ${item.downloadUrl.take(320)}")
-            appendLine("Error: ${item.errorMessage ?: matched?.errorMessage ?: "Unknown error"}")
+            appendLine("Extraction Engine: ${item.extractionEngine.ifBlank { "UNKNOWN" }}")
+            appendLine("Download Engine: ${diagnostics?.downloadEngine ?: extraValue(extra, "downloadEngine") ?: "UNKNOWN"}")
+            appendLine("yt-dlp Version: ${com.example.engine.extractor.multi.YtDlpFallbackEngine.getVersionSummary()}")
+            appendLine("FFmpeg Availability: ${com.example.engine.extractor.multi.YtDlpFallbackEngine.getFfmpegStatus()}")
+            appendLine("Video Format ID: ${videoFormatId ?: "unknown"}")
+            appendLine("Audio Format ID: ${audioFormatId ?: "unknown"}")
+            appendLine("Selected Protocol: ${safeField(item.selectedProtocol.ifBlank { "unknown" })}")
+            appendLine("Failed Track Type: ${diagnostics?.failedTrackType ?: extraValue(extra, "failedTrack") ?: "UNKNOWN"}")
+            appendLine("HTTP Status: ${httpStatus ?: "unknown"}")
+            appendLine("URL Expiration Status: $expiryStatus")
+            appendLine("Recovery Attempts: ${diagnostics?.recoveryAttempts ?: 0}")
+            appendLine("Recovery Result: ${diagnostics?.recoveryResult ?: "NOT_RECORDED"}")
+            appendLine("Fallback Attempted: ${diagnostics?.fallbackAttempted ?: false}")
+            appendLine("Fallback Result: ${diagnostics?.fallbackResult ?: "NOT_RECORDED"}")
+            appendLine("Downloaded Bytes: ${diagnostics?.downloadedBytes ?: item.downloadedBytes}")
+            appendLine("Muxing Result: ${diagnostics?.muxingResult ?: "NOT_RECORDED"}")
+            appendLine("Final File Verification: ${diagnostics?.finalFileVerification ?: "NOT_RECORDED"}")
+            appendLine("Stream Host: ${safeHost(tracks.firstOrNull().orEmpty())}")
+            appendLine("Error: ${safeText(item.errorMessage ?: matched?.errorMessage ?: "Unknown error")}")
             if (matched != null) {
                 appendLine("Exception: ${matched.errorClass}")
-                if (matched.extra.isNotBlank()) appendLine("Extra: ${matched.extra}")
+                val safeExtra = safeDiagnosticExtra(matched.extra)
+                if (safeExtra.isNotBlank()) appendLine("Extra: $safeExtra")
                 if (matched.stackSnippet.isNotBlank()) appendLine("Trace: ${matched.stackSnippet}")
             }
             appendLine("===============================")
@@ -122,11 +163,13 @@ object ErrorDiagnosticsHelper {
             appendLine("Device: $deviceStr")
             appendLine("Stage: ${matched?.stage ?: "EXTRACTION"}")
             appendLine("Platform: ${detectPlatform(url)}")
-            appendLine("Source URL: $url")
-            appendLine("Error: $errorMessage")
+            appendLine("Source Host: ${safeHost(url)}")
+            appendLine("Media ID: ${extractYouTubeId(url) ?: "unknown"}")
+            appendLine("Error: ${safeText(errorMessage)}")
             if (matched != null) {
                 appendLine("Exception: ${matched.errorClass}")
-                if (matched.extra.isNotBlank()) appendLine("Extra: ${matched.extra}")
+                val safeExtra = safeDiagnosticExtra(matched.extra)
+                if (safeExtra.isNotBlank()) appendLine("Extra: $safeExtra")
                 if (matched.stackSnippet.isNotBlank()) appendLine("Trace: ${matched.stackSnippet}")
             }
             appendLine("==========================================")
@@ -137,5 +180,52 @@ object ErrorDiagnosticsHelper {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboard?.setPrimaryClip(ClipData.newPlainText(label, report))
         Toast.makeText(context, "تم نسخ تفاصيل الخلل للحافظة بنجاح", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun safeHost(raw: String): String {
+        val host = runCatching { URI(raw).host.orEmpty() }.getOrDefault("")
+        if (host.isBlank()) return "redacted"
+        return if (host.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))) "[IP redacted]" else host
+    }
+
+    private fun extractYouTubeId(raw: String): String? =
+        Regex("""(?:v=|youtu\.be/|/shorts/)([A-Za-z0-9_-]{11})""")
+            .find(raw)?.groupValues?.getOrNull(1)
+
+    private fun extractItag(raw: String): String? =
+        Regex("""[?&]itag=(\d+)""").find(raw)?.groupValues?.getOrNull(1)
+
+    private fun safeFormatId(raw: String): String? =
+        raw.takeIf { it.matches(Regex("""[A-Za-z0-9._-]{1,64}""")) && !it.startsWith("yt_savetube_") }
+
+    private fun safeField(raw: String): String =
+        raw.take(48).filter { it.isLetterOrDigit() || it in "._- " }.ifBlank { "unknown" }
+
+    private fun extraValue(extra: String, key: String): String? =
+        extra.split(',').firstOrNull { it.trim().startsWith("$key=") }
+            ?.substringAfter('=')?.trim()
+
+    private fun safeDiagnosticExtra(extra: String): String {
+        val allowed = setOf(
+            "type",
+            "quality",
+            "format",
+            "extractionEngine",
+            "downloadEngine",
+            "failure",
+            "httpStatus",
+            "failedTrack"
+        )
+        return extra.split(',').mapNotNull { entry ->
+            val key = entry.substringBefore('=').trim()
+            val value = entry.substringAfter('=', "").trim()
+            if (key in allowed && value.isNotBlank()) "$key=${safeField(value)}" else null
+        }.joinToString(", ")
+    }
+
+    private fun safeText(raw: String): String {
+        val noUrls = raw.replace(Regex("""https?://\S+""", RegexOption.IGNORE_CASE), "[URL redacted]")
+        val noIps = noUrls.replace(Regex("""\b\d{1,3}(\.\d{1,3}){3}\b"""), "[IP redacted]")
+        return MediaSessionManager.redactSensitiveUrl(noIps).take(500)
     }
 }

@@ -1,6 +1,7 @@
 package com.example.engine.extractor.multi
 
 import com.example.util.BrowserSessionManager
+import org.json.JSONObject
 import okhttp3.Request
 import java.net.URI
 
@@ -14,6 +15,14 @@ object MediaSessionManager {
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
     const val MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+
+    private val persistableDownloadHeaders = setOf(
+        "accept",
+        "accept-language",
+        "origin",
+        "referer",
+        "user-agent"
+    )
 
     private val staticCdnHosts = listOf(
         "fbcdn.net", "okcdn.ru", "mycdn.me", "googlevideo.com",
@@ -30,7 +39,9 @@ object MediaSessionManager {
         val host = runCatching { URI(streamUrl).host?.lowercase().orEmpty() }.getOrDefault("")
         val sourceHost = runCatching { URI(sourceUrl).host?.lowercase().orEmpty() }.getOrDefault("")
 
-        builder.header("User-Agent", if (lower.contains("tiktok")) MOBILE_UA else DESKTOP_UA)
+        val isYouTube = lower.contains("youtube.com") || lower.contains("youtu.be") ||
+            lower.contains("googlevideo.com")
+        builder.header("User-Agent", if (lower.contains("tiktok") || isYouTube) MOBILE_UA else DESKTOP_UA)
         builder.header("Accept", "*/*")
 
         when {
@@ -67,6 +78,37 @@ object MediaSessionManager {
                 }
             }
         }
+    }
+
+    fun encodeDownloadHeaders(headers: Map<String, String>): String {
+        val json = JSONObject()
+        headers.forEach { (name, value) ->
+            if (name.trim().lowercase() in persistableDownloadHeaders &&
+                value.isNotBlank() &&
+                value.none { it == '\r' || it == '\n' }
+            ) {
+                json.put(name.trim(), value.trim())
+            }
+        }
+        return if (json.length() == 0) "" else json.toString()
+    }
+
+    fun decodeDownloadHeaders(encoded: String): Map<String, String> {
+        if (encoded.isBlank()) return emptyMap()
+        val json = JSONObject(encoded)
+        val headers = linkedMapOf<String, String>()
+        val names = json.keys()
+        while (names.hasNext()) {
+            val name = names.next()
+            val value = json.optString(name)
+            if (name.trim().lowercase() in persistableDownloadHeaders &&
+                value.isNotBlank() &&
+                value.none { it == '\r' || it == '\n' }
+            ) {
+                headers[name.trim()] = value
+            }
+        }
+        return headers
     }
 
     /**

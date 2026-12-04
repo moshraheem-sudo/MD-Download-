@@ -815,7 +815,8 @@ fun HomeScreen(
                                     quality = imgFmt.resolutionOrQuality,
                                     containerFormat = imgFmt.containerFormat,
                                     thumbnailUrl = meta.thumbnailUrl,
-                                    estimatedSizeBytes = imgFmt.estimatedSizeBytes
+                                    estimatedSizeBytes = imgFmt.estimatedSizeBytes,
+                                    requestHeaders = imgFmt.requestHeaders
                                 )
                             }
                             viewModel.clearAnalysis()

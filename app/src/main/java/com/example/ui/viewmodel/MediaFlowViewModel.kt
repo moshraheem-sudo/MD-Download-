@@ -19,6 +19,7 @@ import com.example.engine.extractor.multi.ClassifiedExtractionException
 import com.example.engine.extractor.multi.ExtractionErrorClassifier
 import com.example.engine.extractor.multi.ExtractionErrorCode
 import com.example.engine.extractor.multi.ExtractionFailureInfo
+import com.example.engine.extractor.multi.MediaSessionManager
 import com.example.engine.extractor.okru.OdnoklassnikiUrlResolver
 import com.example.engine.extractor.playlist.PlaylistExtractionEngine
 import com.example.engine.extractor.playlist.PlaylistMetadata
@@ -47,7 +48,8 @@ data class DetectedMedia(
     val streamUrl: String,
     val mimeType: String = "video/mp4",
     val estimatedSize: Long = 15_000_000L,
-    val detectedAt: Long = System.currentTimeMillis()
+    val detectedAt: Long = System.currentTimeMillis(),
+    val requestHeaders: Map<String, String> = emptyMap()
 )
 
 class MediaFlowViewModel(application: Application) : AndroidViewModel(application) {
@@ -367,12 +369,10 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val qDigits = Regex("""(\d{3,4})""").find(preferredQuality)?.groupValues?.get(1) ?: "720"
             for (item in selected) {
-                val encoded = java.net.URLEncoder.encode(item.url, "UTF-8")
-                val resolveUrl = "https://savetube.vip/resolve?cdn=cdn401.savetube.vip&key=&type=${if (isAudio) "audio" else "video"}&quality=${if (isAudio) "128" else qDigits}&url=$encoded"
                 val downloadItem = MediaDownload(
                     title = item.title,
                     sourceUrl = item.url,
-                    downloadUrl = resolveUrl,
+                    downloadUrl = item.url,
                     mediaType = if (isAudio) MediaType.AUDIO else MediaType.VIDEO,
                     quality = if (isAudio) "MP3" else "${qDigits}p",
                     containerFormat = if (isAudio) "mp3" else "mp4",
@@ -380,7 +380,9 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
                     totalBytes = if (isAudio) 4_000_000L else 18_000_000L,
                     downloadedBytes = 0L,
                     progressPercent = 0,
-                    status = DownloadStatus.QUEUED
+                    status = DownloadStatus.QUEUED,
+                    extractionEngine = "YtDlpFallbackEngine",
+                    selectedProtocol = "https"
                 )
                 val newId = repository.insert(downloadItem)
                 downloadEngine.startDownload(newId)
@@ -425,7 +427,11 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
                 totalBytes = fmt.estimatedSizeBytes,
                 downloadedBytes = 0L,
                 progressPercent = 0,
-                status = DownloadStatus.QUEUED
+                status = DownloadStatus.QUEUED,
+                requestHeadersJson = MediaSessionManager.encodeDownloadHeaders(fmt.requestHeaders),
+                selectedFormatId = fmt.formatId,
+                extractionEngine = fmt.extractorName.ifBlank { meta.extractorName },
+                selectedProtocol = fmt.protocol
             )
 
             val newId = repository.insert(downloadItem)
@@ -485,7 +491,8 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
                     pageUrl = c.pageUrl,
                     streamUrl = c.streamUrl,
                     mimeType = c.mimeType,
-                    estimatedSize = c.estimatedSizeBytes.coerceAtLeast(1_500_000L)
+                    estimatedSize = c.estimatedSizeBytes.coerceAtLeast(1_500_000L),
+                    requestHeaders = c.requestHeaders
                 )
             )
         }
@@ -511,7 +518,8 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
         containerFormat: String = "mp4",
         thumbnailUrl: String? = null,
         estimatedSizeBytes: Long = 15_000_000L,
-        audioStreamUrl: String? = null
+        audioStreamUrl: String? = null,
+        requestHeaders: Map<String, String> = emptyMap()
     ) {
         viewModelScope.launch {
             val downloadItem = MediaDownload(
@@ -525,7 +533,8 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
                 totalBytes = estimatedSizeBytes,
                 downloadedBytes = 0L,
                 progressPercent = 0,
-                status = DownloadStatus.QUEUED
+                status = DownloadStatus.QUEUED,
+                requestHeadersJson = MediaSessionManager.encodeDownloadHeaders(requestHeaders)
             )
 
             val newId = repository.insert(downloadItem)
@@ -567,18 +576,38 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
             val digits = Regex("(\\d{3,4})").find(preferredQuality)?.groupValues?.get(1) ?: if (isAudio) "128" else "720"
 
             if (meta != null && meta.formats.isNotEmpty()) {
-                val chosenFormat = if (isAudio) {
-                    meta.formats.filter { it.mediaType == MediaType.AUDIO }.firstOrNull {
+                val youtubePage = pageUrl.contains("youtube.com", true) || pageUrl.contains("youtu.be", true)
+                val audioFormats = meta.formats.filter { it.mediaType == MediaType.AUDIO && it.hasAudio }
+                val videoFormats = meta.formats.filter { it.mediaType == MediaType.VIDEO && it.hasVideo }
+                val exactFormat = if (isAudio) {
+                    audioFormats.firstOrNull {
                         it.resolutionOrQuality.contains(digits, ignoreCase = true) ||
                             it.label.contains(preferredQuality, ignoreCase = true)
-                    } ?: meta.formats.firstOrNull { it.mediaType == MediaType.AUDIO }
-                        ?: meta.formats.first()
+                    } ?: if (youtubePage) audioFormats.maxByOrNull { it.estimatedSizeBytes } else null
                 } else {
-                    meta.formats.filter { it.mediaType == MediaType.VIDEO }.firstOrNull {
-                        it.resolutionOrQuality.contains(digits, ignoreCase = true) ||
-                            it.label.contains(digits, ignoreCase = true)
-                    } ?: meta.formats.firstOrNull { it.mediaType == MediaType.VIDEO }
-                        ?: meta.formats.first()
+                    videoFormats.firstOrNull {
+                        it.height == digits.toIntOrNull() ||
+                            it.resolutionOrQuality.matches(Regex("""${digits}p?""", RegexOption.IGNORE_CASE))
+                    }
+                }
+                val chosenFormat = exactFormat ?: if (youtubePage) {
+                    val available = if (isAudio) {
+                        audioFormats.map { it.label }
+                    } else {
+                        videoFormats.mapNotNull { it.height.takeIf { height -> height > 0 } }
+                            .distinct()
+                            .sortedDescending()
+                            .map { "${it}p" }
+                    }
+                    _analysisError.value =
+                        "الجودة المطلوبة غير متاحة. الجودات المتوفرة: ${available.joinToString().ifBlank { "لا توجد" }}"
+                    return@launch
+                } else {
+                    if (isAudio) {
+                        audioFormats.firstOrNull() ?: meta.formats.first()
+                    } else {
+                        videoFormats.firstOrNull() ?: meta.formats.first()
+                    }
                 }
 
                 val resolvedStreamUrl = if (!chosenFormat.audioStreamUrl.isNullOrBlank() && !isAudio) {
@@ -598,7 +627,11 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
                     totalBytes = chosenFormat.estimatedSizeBytes,
                     downloadedBytes = 0L,
                     progressPercent = 0,
-                    status = DownloadStatus.QUEUED
+                    status = DownloadStatus.QUEUED,
+                    requestHeadersJson = MediaSessionManager.encodeDownloadHeaders(chosenFormat.requestHeaders),
+                    selectedFormatId = chosenFormat.formatId,
+                    extractionEngine = chosenFormat.extractorName.ifBlank { meta.extractorName },
+                    selectedProtocol = chosenFormat.protocol
                 )
 
                 val newId = repository.insert(downloadItem)
@@ -624,34 +657,15 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
                         totalBytes = sniffedMatch.estimatedSize,
                         downloadedBytes = 0L,
                         progressPercent = 0,
-                        status = DownloadStatus.QUEUED
+                        status = DownloadStatus.QUEUED,
+                        requestHeadersJson = MediaSessionManager.encodeDownloadHeaders(sniffedMatch.requestHeaders)
                     )
                     val newId = repository.insert(downloadItem)
                     downloadEngine.startDownload(newId)
                 } else if (isYtPage) {
-                    val encoded = java.net.URLEncoder.encode(pageUrl, "UTF-8")
-                    val fmtParam = when {
-                        isAudio -> "128"
-                        digits in listOf("1080", "720", "480", "360", "240", "144", "120") -> digits
-                        else -> "720"
-                    }
-                    val fallbackStreamUrl =
-                        "https://savetube.vip/resolve?cdn=cdn401.savetube.vip&key=&type=${if (isAudio) "audio" else "video"}&quality=$fmtParam&url=$encoded"
-                    val downloadItem = MediaDownload(
-                        title = fallbackTitle.ifBlank { "YouTube Video" },
-                        sourceUrl = pageUrl,
-                        downloadUrl = fallbackStreamUrl,
-                        mediaType = if (isAudio) MediaType.AUDIO else MediaType.VIDEO,
-                        quality = if (isAudio) "Audio MP3 ($preferredQuality)" else "${fmtParam}p MP4",
-                        containerFormat = if (isAudio) "mp3" else "mp4",
-                        thumbnailUrl = null,
-                        totalBytes = if (isAudio) 4_000_000L else 18_000_000L,
-                        downloadedBytes = 0L,
-                        progressPercent = 0,
-                        status = DownloadStatus.QUEUED
-                    )
-                    val newId = repository.insert(downloadItem)
-                    downloadEngine.startDownload(newId)
+                    _analysisError.value = result.exceptionOrNull()?.localizedMessage
+                        ?: "تعذر تحليل YouTube باستخدام yt-dlp. لم يتم استخدام خدمة تحويل خارجية."
+                    return@launch
                 } else {
                     _analysisError.value = result.exceptionOrNull()?.localizedMessage
                         ?: "تعذر استخراج رابط التحميل المباشر من هذه الصفحة."

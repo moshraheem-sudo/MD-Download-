@@ -3,6 +3,9 @@ package com.example.engine.extractor.multi
 import com.example.data.model.MediaDownload
 import com.example.data.model.MediaMetadata
 import com.example.data.model.MediaType
+import com.example.engine.downloader.DownloadFailureInfo
+import com.example.engine.downloader.DownloadFailureKind
+import com.example.engine.downloader.DownloadFailureClassifier
 import com.example.engine.extractor.MediaExtractor
 import com.example.engine.extractor.SaveTubeYouTubeEngine
 import com.example.engine.extractor.dailymotion.DailymotionMediaExtractionEngine
@@ -17,6 +20,14 @@ import kotlinx.coroutines.delay
 object SmartRecoveryEngine {
 
     private const val MAX_RECOVERY_ATTEMPTS = 3
+
+    fun classifyDownloadFailure(error: Throwable, mediaUrl: String, stage: String = "DOWNLOAD"): DownloadFailureInfo =
+        DownloadFailureClassifier.classify(error, mediaUrl, stage)
+
+    fun shouldRecoverDownload(failure: DownloadFailureInfo): Boolean =
+        failure.kind == DownloadFailureKind.URL_EXPIRED ||
+            failure.kind == DownloadFailureKind.REQUEST_CONTEXT_MISMATCH ||
+            failure.kind == DownloadFailureKind.INVALID_MEDIA_URL
 
     suspend fun recoverStreamUrl(
         item: MediaDownload,

@@ -6,6 +6,7 @@ import com.example.data.model.MediaFormatOption
 import com.example.data.model.MediaMetadata
 import com.example.data.model.MediaType
 import com.example.util.SecurityGuard
+import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import okhttp3.OkHttpClient
@@ -40,6 +41,12 @@ object YtDlpFallbackEngine {
         private set
 
     @Volatile
+    private var ffmpegInitialized: Boolean = false
+
+    @Volatile
+    private var ffmpegStatus: String = "NOT_INITIALIZED"
+
+    @Volatile
     var lastInitError: String? = null
         private set
 
@@ -57,10 +64,23 @@ object YtDlpFallbackEngine {
                 runtimeVersion = ver ?: "youtubedl-android-0.18.1"
                 initStatus = "INITIALIZED (${Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"})"
                 lastInitError = null
+                runCatching {
+                    FFmpeg.getInstance().init(context.applicationContext)
+                    ffmpegInitialized = File(
+                        context.applicationInfo.nativeLibraryDir,
+                        "libffmpeg.so"
+                    ).exists()
+                    ffmpegStatus = if (ffmpegInitialized) "AVAILABLE" else "NOT_PACKAGED"
+                }.onFailure { error ->
+                    ffmpegInitialized = false
+                    ffmpegStatus = "INIT_FAILED: ${error.javaClass.simpleName}"
+                }
             }.onFailure { err ->
                 isRuntimeInitialized = false
                 initStatus = "INIT_FAILED: ${err.javaClass.simpleName}"
                 lastInitError = err.message
+                ffmpegInitialized = false
+                ffmpegStatus = "YT_DLP_NOT_INITIALIZED"
             }
         }
     }
@@ -72,10 +92,16 @@ object YtDlpFallbackEngine {
     }
 
     fun getVersionSummary(): String = if (isRuntimeInitialized) runtimeVersion else "NOT_AVAILABLE"
+    fun isFfmpegAvailable(): Boolean = ffmpegInitialized
+    fun getFfmpegStatus(): String = ffmpegStatus
     fun cancel(processId: String) { YoutubeDL.getInstance().destroyProcessById(processId) }
     fun javascriptRuntimeStatus(): String {
         val dir = appContext?.applicationInfo?.nativeLibraryDir ?: return "NOT_CHECKED"
-        return if (File(dir, "libqjs.so").canExecute() || File(dir, "libdeno.so").canExecute()) "PACKAGED_NOT_PROBED" else "NOT_PACKAGED: full YouTube extraction may require a supported runtime/EJS"
+        return if (File(dir, "libqjs.so").isFile || File(dir, "libdeno.so").isFile) {
+            "PACKAGED"
+        } else {
+            "NOT_PACKAGED: yt-dlp Android's configured QuickJS runtime is missing"
+        }
     }
 
     private val client: OkHttpClient by lazy {
@@ -94,6 +120,29 @@ object YtDlpFallbackEngine {
             "/usr/local/bin/yt-dlp"
         )
         return candidates.any { File(it).canExecute() }
+    }
+
+    fun canonicalYouTubeWatchUrl(url: String): String {
+        val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return url
+        val host = uri.host?.lowercase() ?: return url
+        if (host !in setOf("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be", "www.youtu.be")) {
+            return url
+        }
+
+        val videoId = if (host.endsWith("youtu.be")) {
+            uri.path.orEmpty().trim('/').substringBefore('/')
+        } else {
+            uri.rawQuery.orEmpty().split('&')
+                .firstOrNull { it.substringBefore('=').equals("v", true) }
+                ?.substringAfter('=', "")
+                ?: uri.path.orEmpty().split('/')
+                    .windowed(2)
+                    .firstNotNullOfOrNull { (segment, id) ->
+                        id.takeIf { segment in setOf("shorts", "embed", "live") }
+                    }
+        }
+        if (videoId.isNullOrBlank() || !videoId.matches(Regex("[A-Za-z0-9_-]{11}"))) return url
+        return "https://www.youtube.com/watch?v=$videoId"
     }
 
     /**
@@ -116,13 +165,7 @@ object YtDlpFallbackEngine {
             var tempCookieFile: File? = null
             try {
                 val isYouTube = targetUrl.contains("youtube.com", true) || targetUrl.contains("youtu.be", true)
-                val cleanTarget = if (isYouTube) {
-                    val vidId = Regex("""(?:v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{11})""").find(targetUrl)?.groupValues?.getOrNull(1)
-                    if (!vidId.isNullOrBlank()) {
-                        if (targetUrl.contains("/shorts/", true)) "https://www.youtube.com/shorts/$vidId"
-                        else "https://www.youtube.com/watch?v=$vidId"
-                    } else targetUrl
-                } else targetUrl
+                val cleanTarget = if (isYouTube) canonicalYouTubeWatchUrl(targetUrl) else targetUrl
 
                 val request = YoutubeDLRequest(cleanTarget).apply {
                     addOption("--dump-single-json")
@@ -133,7 +176,7 @@ object YtDlpFallbackEngine {
                         if (qjs.canExecute()) addOption("--js-runtimes", "quickjs:" + qjs.absolutePath)
                     }
                     if (isYouTube) {
-                        addOption("--extractor-args", "youtube:player_client=android_vr,android,ios,web")
+                        addOption("--remote-components", "ejs:github")
                     } else {
                         addOption("--user-agent", MediaSessionManager.MOBILE_UA)
                         addOption("--referer", sourceUrl)
@@ -179,24 +222,30 @@ object YtDlpFallbackEngine {
         return Result.failure(IllegalStateException("yt-dlp runtime not initialized ($initStatus)"))
     }
 
-    private fun writeTempNetscapeCookieFile(
+    internal fun writeTempNetscapeCookieFile(
         cacheDir: File,
         domain: String,
         cookies: Map<String, String>
-    ): File? = runCatching {
+    ): File? {
+        if (cookies.isEmpty()) return null
         val file = File.createTempFile("irq_sess_", ".txt", cacheDir)
-        val expiry = (System.currentTimeMillis() / 1000L) + 86400L * 30L
-        val content = buildString {
-            appendLine("# Netscape HTTP Cookie File")
-            for ((k, v) in cookies) {
-                if (k.isNotBlank() && v.isNotBlank() && !k.startsWith("session_active")) {
-                    appendLine("$domain\tTRUE\t/\tTRUE\t$expiry\t$k\t$v")
+        try {
+            val expiry = (System.currentTimeMillis() / 1000L) + 86400L * 30L
+            val content = buildString {
+                appendLine("# Netscape HTTP Cookie File")
+                for ((k, v) in cookies) {
+                    if (k.isNotBlank() && v.isNotBlank() && !k.startsWith("session_active")) {
+                        appendLine("$domain\tTRUE\t/\tTRUE\t$expiry\t$k\t$v")
+                    }
                 }
             }
+            file.writeText(content)
+            return file
+        } catch (error: Exception) {
+            file.delete()
+            throw error
         }
-        file.writeText(content)
-        file
-    }.getOrNull()
+    }
 
     /**
      * Parses standard yt-dlp `--dump-single-json` output into unified [MediaMetadata].

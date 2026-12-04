@@ -15,6 +15,7 @@ import com.example.engine.extractor.MediaExtractor
 import com.example.engine.extractor.SaveTubeYouTubeEngine
 import com.example.engine.extractor.dailymotion.DailymotionMediaExtractionEngine
 import com.example.engine.extractor.facebook.FacebookMediaExtractionEngine
+import com.example.engine.extractor.multi.MediaSessionManager
 import com.example.engine.extractor.okru.OdnoklassnikiMediaExtractionEngine
 import com.example.util.FormatUtils
 import kotlinx.coroutines.CancellationException
@@ -130,6 +131,7 @@ class DownloadEngine(
                 val hlsIdx = File("$path.hls.idx")
                 if (hlsIdx.exists()) hlsIdx.delete()
             }
+            YtDlpDownloadEngine.deletePartialOutput(safeDownloadDir, downloadId)
             downloadDao.update(
                 item.copy(
                     status = DownloadStatus.CANCELLED,
@@ -190,6 +192,8 @@ class DownloadEngine(
         val finalFileName = "$safeTitle.${currentItem.containerFormat}"
         val targetFile = File(safeDownloadDir, finalFileName)
         val partFile = File(safeDownloadDir, "$finalFileName.part")
+        val selectedEngine = MultiDownloadEngineRouter.select(context, currentItem)
+        DownloadDiagnosticsStore.begin(downloadId, currentItem, selectedEngine)
 
         var downloadedBytes = if (partFile.exists()) partFile.length() else 0L
 
@@ -210,6 +214,16 @@ class DownloadEngine(
         )
 
         try {
+            val requestHeaders = MediaSessionManager.decodeDownloadHeaders(currentItem.requestHeadersJson)
+
+            if (selectedEngine == DownloadEngineKind.YT_DLP) {
+                if (partFile.exists() && !partFile.delete()) {
+                    throw IllegalStateException("Unable to remove an incomplete native download before yt-dlp routing.")
+                }
+                executeYtDlpDownload(downloadId, currentItem, targetFile, safeTitle)
+                return@withContext
+            }
+
             // 1. Resolve YouTube streams via SaveTube v2 AES-CBC High-Speed Engine or fallback cloud resolver
             var activeDownloadUrl = currentItem.downloadUrl
             val isYouTubeItem = currentItem.sourceUrl.contains("youtube.com", ignoreCase = true) ||
@@ -219,11 +233,14 @@ class DownloadEngine(
                             (activeDownloadUrl.contains("youtube.com", ignoreCase = true) ||
                                     activeDownloadUrl.contains("youtu.be", ignoreCase = true)))
 
-            if (isYouTubeItem && (activeDownloadUrl.contains("savetube.vip/resolve", ignoreCase = true) ||
-                        activeDownloadUrl.contains("loader.to", ignoreCase = true))) {
-                activeDownloadUrl = resolveYouTubeStreamJob(currentItem, targetFile.absolutePath)
-                currentItem = currentItem.copy(downloadUrl = activeDownloadUrl)
-                downloadDao.update(currentItem)
+            if (isYouTubeItem && (
+                    activeDownloadUrl.contains("savetube.vip", ignoreCase = true) ||
+                        activeDownloadUrl.contains("loader.to", ignoreCase = true)
+                    )
+            ) {
+                throw IllegalStateException(
+                    "Legacy third-party YouTube resolver URL is disabled. Reanalyze using yt-dlp or Automatic."
+                )
             } else if (activeDownloadUrl.contains("loader.to/ajax/download.php", ignoreCase = true)) {
                 activeDownloadUrl = resolveCloudStreamJob(currentItem, downloadId, targetFile.absolutePath)
                 currentItem = currentItem.copy(downloadUrl = activeDownloadUrl)
@@ -266,7 +283,12 @@ class DownloadEngine(
                 val realVideoUrl = activeDownloadUrl.removePrefix(MediaMuxerHelper.FRAME_EXTRACT_PREFIX)
                 val tempVid = File(safeDownloadDir, "${safeTitle}_frame_${downloadId}.mp4")
                 try {
-                    downloadSingleTrackToFile(realVideoUrl, tempVid, currentItem.sourceUrl) { pct ->
+                    downloadSingleTrackToFile(
+                        realVideoUrl,
+                        tempVid,
+                        currentItem.sourceUrl,
+                        requestHeaders
+                    ) { pct ->
                         val scaled = (pct * 0.90).toInt().coerceIn(1, 90)
                         downloadDao.update(currentItem.copy(progressPercent = scaled, status = DownloadStatus.DOWNLOADING))
                     }
@@ -304,6 +326,7 @@ class DownloadEngine(
                         currentItem = currentItem,
                         videoUrl = videoUrl,
                         audioUrl = audioUrl,
+                        requestHeaders = requestHeaders,
                         targetFile = targetFile,
                         safeTitle = safeTitle
                     )
@@ -340,6 +363,7 @@ class DownloadEngine(
                     streamUrl = urlToFetch,
                     sourceUrl = currentItem.sourceUrl
                 )
+                requestHeaders.forEach { (name, value) -> reqBuilder.header(name, value) }
 
                 if (rangeStart > 0) {
                     reqBuilder.header("Range", "bytes=$rangeStart-")
@@ -364,31 +388,56 @@ class DownloadEngine(
                     }
 
                     if (!response.isSuccessful && response.code != 206) {
+                        val failure = DownloadFailureClassifier.classifyHttp(
+                            status = response.code,
+                            mediaUrl = activeDownloadUrl,
+                            responseHint = response.message
+                        )
                         response.close()
+                        if (!com.example.engine.extractor.multi.SmartRecoveryEngine.shouldRecoverDownload(failure)) {
+                            throw ClassifiedDownloadException(
+                                failure,
+                                "Stream request failed with HTTP ${failure.httpStatus} (${failure.kind})."
+                            )
+                        }
                         val refreshedUrl = com.example.engine.extractor.multi.SmartRecoveryEngine.recoverStreamUrl(
                             item = currentItem,
                             currentStreamUrl = activeDownloadUrl,
                             isYouTube = isYouTubeItem
                         )
-
-                        if (!refreshedUrl.isNullOrBlank() && refreshedUrl != activeDownloadUrl) {
-                            activeDownloadUrl = refreshedUrl
-                            currentItem = currentItem.copy(downloadUrl = activeDownloadUrl)
-                            downloadDao.update(currentItem)
-                            response = httpClient.newCall(buildStreamRequest(activeDownloadUrl, downloadedBytes)).execute()
+                        if (refreshedUrl.isNullOrBlank() || refreshedUrl == activeDownloadUrl) {
+                            throw ClassifiedDownloadException(
+                                failure,
+                                "Stream recovery did not produce a different usable URL."
+                            )
                         }
+                        activeDownloadUrl = refreshedUrl
+                        currentItem = currentItem.copy(downloadUrl = activeDownloadUrl)
+                        downloadDao.update(currentItem)
+                        response = httpClient.newCall(buildStreamRequest(activeDownloadUrl, downloadedBytes)).execute()
                     }
 
                     if (!response.isSuccessful && response.code != 206) {
-                        val code = response.code
-                        val msg = response.message
+                        val failure = DownloadFailureClassifier.classifyHttp(
+                            status = response.code,
+                            mediaUrl = activeDownloadUrl,
+                            responseHint = response.message
+                        )
                         response.close()
-                        throw IllegalStateException("Server returned HTTP $code: $msg")
+                        throw ClassifiedDownloadException(
+                            failure,
+                            "Stream retry failed with HTTP ${failure.httpStatus} (${failure.kind})."
+                        )
                     }
 
                     val contentType = response.header("Content-Type")?.lowercase() ?: ""
                     if (com.example.engine.extractor.multi.MediaValidationEngine.isHtmlContentType(contentType) && currentItem.containerFormat != "html") {
                         response.close()
+                        val failure = DownloadFailureInfo(
+                            DownloadFailureKind.INVALID_MEDIA_URL,
+                            response.code,
+                            retryable = true
+                        )
                         val refreshed = com.example.engine.extractor.multi.SmartRecoveryEngine.recoverStreamUrl(
                             item = currentItem,
                             currentStreamUrl = activeDownloadUrl,
@@ -399,13 +448,30 @@ class DownloadEngine(
                             currentItem = currentItem.copy(downloadUrl = activeDownloadUrl)
                             downloadDao.update(currentItem)
                             response = httpClient.newCall(buildStreamRequest(activeDownloadUrl, 0L)).execute()
+                        } else {
+                            throw ClassifiedDownloadException(
+                                failure,
+                                "Stream URL returned HTML instead of media."
+                            )
                         }
                         val retryContentType = response.header("Content-Type")?.lowercase() ?: ""
                         if ((!response.isSuccessful && response.code != 206) ||
                             com.example.engine.extractor.multi.MediaValidationEngine.isHtmlContentType(retryContentType)
                         ) {
+                            val retryFailure = if (!response.isSuccessful && response.code != 206) {
+                                DownloadFailureClassifier.classifyHttp(
+                                    status = response.code,
+                                    mediaUrl = activeDownloadUrl,
+                                    responseHint = response.message
+                                )
+                            } else {
+                                DownloadFailureInfo(DownloadFailureKind.INVALID_MEDIA_URL, response.code)
+                            }
                             response.close()
-                            throw IllegalStateException("Stream link expired or returned HTML webpage.")
+                            throw ClassifiedDownloadException(
+                                retryFailure,
+                                "Recovered stream did not return valid media (${retryFailure.kind})."
+                            )
                         }
                     }
 
@@ -436,6 +502,7 @@ class DownloadEngine(
                                 if (!isActive) throw CancellationException("Download cancelled/paused")
                                 out.write(buffer, 0, bytesRead)
                                 downloadedBytes += bytesRead
+                                DownloadDiagnosticsStore.recordDownloadedBytes(downloadId, downloadedBytes)
                                 bytesSinceLastUpdate += bytesRead
 
                                 val now = System.currentTimeMillis()
@@ -515,13 +582,14 @@ class DownloadEngine(
             }
 
             // Verify file integrity & playability before marking COMPLETED (skip for .torrent metadata files)
-            if (!currentItem.containerFormat.equals("torrent", true) &&
-                !MediaMuxerHelper.verifyMediaFilePlayable(
+            val isPlayable = currentItem.containerFormat.equals("torrent", true) ||
+                MediaMuxerHelper.verifyMediaFilePlayable(
                     file = targetFile,
                     isAudio = currentItem.mediaType == MediaType.AUDIO,
                     isImage = currentItem.mediaType == MediaType.IMAGE
                 )
-            ) {
+            DownloadDiagnosticsStore.recordVerification(downloadId, isPlayable)
+            if (!isPlayable) {
                 targetFile.delete()
                 throw IllegalStateException("Downloaded media file is corrupted or unplayable.")
             }
@@ -543,6 +611,8 @@ class DownloadEngine(
                     completedAt = System.currentTimeMillis()
                 )
             )
+            DownloadDiagnosticsStore.recordDownloadedBytes(downloadId, targetFile.length())
+            DownloadDiagnosticsStore.recordResult(downloadId, "COMPLETED")
 
             // Notify user with sound and direct Open/Share actions
             notificationHelper.showCompletedNotification(
@@ -559,13 +629,55 @@ class DownloadEngine(
                 notificationHelper.cancelNotification(downloadId)
             }
         } catch (e: Exception) {
+            val dashPartialBytes = listOf(
+                File(safeDownloadDir, "irq-dash-v-$downloadId.mp4"),
+                File(safeDownloadDir, "irq-dash-a-$downloadId.m4a")
+            ).filter(File::isFile).sumOf(File::length)
+            DownloadDiagnosticsStore.recordDownloadedBytes(
+                downloadId,
+                (if (partFile.isFile) partFile.length() else 0L) +
+                    YtDlpDownloadEngine.partialBytes(safeDownloadDir, downloadId) +
+                    dashPartialBytes +
+                    (if (targetFile.isFile) targetFile.length() else 0L)
+            )
+            val failure = com.example.engine.extractor.multi.SmartRecoveryEngine.classifyDownloadFailure(
+                error = e,
+                mediaUrl = currentItem.downloadUrl
+            )
+            val expiryTime = currentItem.downloadUrl
+                .split(MediaMuxerHelper.MUX_SEPARATOR)
+                .mapNotNull(DownloadFailureClassifier::expiryTimestampMs)
+                .minOrNull()
+            val expiryStatus = when {
+                expiryTime == null -> "NOT_DECLARED"
+                expiryTime <= System.currentTimeMillis() -> "EXPIRED_AT_FAILURE"
+                else -> "FUTURE_AT_FAILURE"
+            }
+            DownloadDiagnosticsStore.recordFailure(
+                downloadId,
+                failure,
+                (e as? ClassifiedDownloadException)?.failedTrackType ?: "UNKNOWN",
+                expiryStatus
+            )
+            if (MultiDownloadEngineRouter.mayFallbackToYtDlp(context, currentItem, selectedEngine, failure.kind)) {
+                DownloadDiagnosticsStore.recordFallback(downloadId, "ATTEMPTED")
+                try {
+                    executeYtDlpDownload(downloadId, currentItem, targetFile, safeTitle)
+                    DownloadDiagnosticsStore.recordFallback(downloadId, "SUCCEEDED")
+                    return@withContext
+                } catch (fallbackError: Exception) {
+                    DownloadDiagnosticsStore.recordFallback(downloadId, "FAILED")
+                    e.addSuppressed(fallbackError)
+                }
+            }
             val rawReason = e.localizedMessage ?: "Network or stream connection error"
-            val errorMsg = "${e.javaClass.simpleName}: $rawReason"
+            val errorMsg = "${e.javaClass.simpleName}: $rawReason [${failure.kind}]"
+            DownloadDiagnosticsStore.recordResult(downloadId, "FAILED", failure.kind.name)
             com.example.util.ErrorDiagnosticsHelper.recordError(
                 stage = "DOWNLOAD",
                 url = currentItem.sourceUrl.ifBlank { currentItem.downloadUrl },
                 error = e,
-                extra = "type=${currentItem.mediaType.name}, quality=${currentItem.quality}, format=${currentItem.containerFormat}, stream=${currentItem.downloadUrl.take(180)}"
+                extra = "type=${currentItem.mediaType.name}, quality=${currentItem.quality}, format=${currentItem.containerFormat}, extractionEngine=${currentItem.extractionEngine}, downloadEngine=$selectedEngine, failure=${failure.kind}, httpStatus=${failure.httpStatus ?: "none"}"
             )
             downloadDao.update(
                 currentItem.copy(
@@ -586,6 +698,74 @@ class DownloadEngine(
                 DownloadForegroundService.stop(context)
             }
         }
+    }
+
+    private suspend fun executeYtDlpDownload(
+        downloadId: Long,
+        item: MediaDownload,
+        targetFile: File,
+        safeTitle: String
+    ) {
+        val downloadedFile = YtDlpDownloadEngine.download(
+            context = context,
+            item = item,
+            outputFile = targetFile,
+            processId = "irq-ytdlp-download-$downloadId"
+        ) { progress ->
+            val pct = progress.percent.coerceIn(0, 98)
+            val bytes = YtDlpDownloadEngine.partialBytes(safeDownloadDir, downloadId)
+            DownloadDiagnosticsStore.recordDownloadedBytes(downloadId, bytes)
+            val eta = if (progress.etaSeconds > 0L) "${progress.etaSeconds}s" else "--:--"
+            val status = progress.statusLine.ifBlank { "yt-dlp" }
+            downloadDao.update(
+                item.copy(
+                    progressPercent = pct,
+                    downloadedBytes = bytes,
+                    status = DownloadStatus.DOWNLOADING,
+                    downloadSpeed = status,
+                    eta = eta,
+                    localFilePath = targetFile.absolutePath
+                )
+            )
+            notificationHelper.showProgressNotification(
+                downloadId = downloadId,
+                title = item.title,
+                progress = pct,
+                speed = status,
+                eta = eta
+            )
+        }
+        val isAudio = item.mediaType == MediaType.AUDIO
+        val isImage = item.mediaType == MediaType.IMAGE
+        if (!MediaMuxerHelper.verifyMediaFilePlayable(downloadedFile, isAudio, isImage)) {
+            DownloadDiagnosticsStore.recordVerification(downloadId, false)
+            downloadedFile.delete()
+            throw IllegalStateException("yt-dlp output failed final media verification.")
+        }
+        DownloadDiagnosticsStore.recordVerification(downloadId, true)
+        DownloadDiagnosticsStore.recordDownloadedBytes(downloadId, downloadedFile.length())
+        DownloadDiagnosticsStore.recordResult(downloadId, "COMPLETED")
+        val mediaStoreUri = publishToMediaStore(downloadedFile, safeTitle, item.containerFormat)
+        downloadDao.update(
+            item.copy(
+                downloadedBytes = downloadedFile.length(),
+                totalBytes = downloadedFile.length(),
+                progressPercent = 100,
+                status = DownloadStatus.COMPLETED,
+                downloadSpeed = "0 kB/s",
+                eta = "00:00",
+                localFilePath = downloadedFile.absolutePath,
+                mediaStoreUri = mediaStoreUri?.toString(),
+                completedAt = System.currentTimeMillis()
+            )
+        )
+        notificationHelper.showCompletedNotification(
+            downloadId = downloadId,
+            title = safeTitle,
+            file = downloadedFile,
+            mediaTypeIsAudio = isAudio,
+            mediaTypeIsImage = isImage
+        )
     }
 
     private suspend fun resolveYouTubeStreamJob(
@@ -676,41 +856,190 @@ class DownloadEngine(
         currentItem: MediaDownload,
         videoUrl: String,
         audioUrl: String,
+        requestHeaders: Map<String, String>,
         targetFile: File,
         safeTitle: String
     ) {
-        val tempVideo = File(safeDownloadDir, "${safeTitle}_v_${downloadId}.mp4")
-        val tempAudio = File(safeDownloadDir, "${safeTitle}_a_${downloadId}.m4a")
-        try {
-            downloadSingleTrackToFile(videoUrl, tempVideo, currentItem.sourceUrl) { pct ->
-                val scaled = (pct * 0.70).toInt().coerceIn(1, 70)
-                downloadDao.update(
-                    currentItem.copy(
-                        progressPercent = scaled,
-                        status = DownloadStatus.DOWNLOADING,
-                        downloadSpeed = "DASH Video...",
-                        eta = "00:05",
-                        localFilePath = targetFile.absolutePath
+        val tempVideo = File(safeDownloadDir, "irq-dash-v-$downloadId.mp4")
+        val tempAudio = File(safeDownloadDir, "irq-dash-a-$downloadId.m4a")
+        val videoMarker = File("${tempVideo.absolutePath}.complete")
+        val audioMarker = File("${tempAudio.absolutePath}.complete")
+        var activeItem = currentItem
+        var activeVideoUrl = videoUrl
+        var activeAudioUrl = audioUrl
+        var activeVideoHeaders = requestHeaders
+        var activeAudioHeaders = requestHeaders
+        var activeVideoKey = dashTrackKey(videoUrl, currentItem, "video")
+        var activeAudioKey = dashTrackKey(audioUrl, currentItem, "audio")
+        var videoComplete = videoMarker.exists() &&
+            videoMarker.readText() == activeVideoKey &&
+            MediaMuxerHelper.verifyMediaFilePlayable(tempVideo, isAudio = false)
+        var audioComplete = audioMarker.exists() &&
+            audioMarker.readText() == activeAudioKey &&
+            MediaMuxerHelper.verifyMediaFilePlayable(tempAudio, isAudio = true)
+        var failedTrack = "VIDEO"
+        var downloadComplete = false
+
+        suspend fun downloadTracks() {
+            if (!videoComplete) {
+                failedTrack = "VIDEO"
+                downloadSingleTrackToFile(
+                    activeVideoUrl,
+                    tempVideo,
+                    activeItem.sourceUrl,
+                    activeVideoHeaders,
+                    trackType = "VIDEO"
+                ) { pct ->
+                    val scaled = (pct * 0.70).toInt().coerceIn(1, 70)
+                    downloadDao.update(
+                        activeItem.copy(
+                            progressPercent = scaled,
+                            status = DownloadStatus.DOWNLOADING,
+                            downloadSpeed = "DASH Video...",
+                            eta = "00:05",
+                            localFilePath = targetFile.absolutePath
+                        )
                     )
-                )
-                notificationHelper.showProgressNotification(downloadId, currentItem.title, scaled, "DASH Video", "00:05")
-            }
-            downloadSingleTrackToFile(audioUrl, tempAudio, currentItem.sourceUrl) { pct ->
-                val scaled = 70 + (pct * 0.25).toInt().coerceIn(1, 25)
-                downloadDao.update(
-                    currentItem.copy(
-                        progressPercent = scaled,
-                        status = DownloadStatus.DOWNLOADING,
-                        downloadSpeed = "DASH Audio...",
-                        eta = "00:02",
-                        localFilePath = targetFile.absolutePath
+                    notificationHelper.showProgressNotification(downloadId, activeItem.title, scaled, "DASH Video", "00:05")
+                }
+                if (!MediaMuxerHelper.verifyMediaFilePlayable(tempVideo, isAudio = false)) {
+                    throw ClassifiedDownloadException(
+                        DownloadFailureInfo(DownloadFailureKind.TRACK_DOWNLOAD_FAILED),
+                        "Downloaded DASH video track failed verification.",
+                        failedTrackType = "VIDEO"
                     )
-                )
-                notificationHelper.showProgressNotification(downloadId, currentItem.title, scaled, "DASH Audio", "00:02")
+                }
+                videoMarker.writeText(activeVideoKey)
+                videoComplete = true
             }
 
+            if (!audioComplete) {
+                failedTrack = "AUDIO"
+                downloadSingleTrackToFile(
+                    activeAudioUrl,
+                    tempAudio,
+                    activeItem.sourceUrl,
+                    activeAudioHeaders,
+                    trackType = "AUDIO"
+                ) { pct ->
+                    val scaled = 70 + (pct * 0.25).toInt().coerceIn(1, 25)
+                    downloadDao.update(
+                        activeItem.copy(
+                            progressPercent = scaled,
+                            status = DownloadStatus.DOWNLOADING,
+                            downloadSpeed = "DASH Audio...",
+                            eta = "00:02",
+                            localFilePath = targetFile.absolutePath
+                        )
+                    )
+                    notificationHelper.showProgressNotification(downloadId, activeItem.title, scaled, "DASH Audio", "00:02")
+                }
+                if (!MediaMuxerHelper.verifyMediaFilePlayable(tempAudio, isAudio = true)) {
+                    throw ClassifiedDownloadException(
+                        DownloadFailureInfo(DownloadFailureKind.TRACK_DOWNLOAD_FAILED),
+                        "Downloaded DASH audio track failed verification.",
+                        failedTrackType = "AUDIO"
+                    )
+                }
+                audioMarker.writeText(activeAudioKey)
+                audioComplete = true
+            }
+        }
+
+        try {
+            try {
+                downloadTracks()
+            } catch (failure: ClassifiedDownloadException) {
+                val isYouTube = activeItem.sourceUrl.contains("youtube.com", true) ||
+                    activeItem.sourceUrl.contains("youtu.be", true)
+                if (!isYouTube ||
+                    !com.example.engine.extractor.multi.SmartRecoveryEngine.shouldRecoverDownload(failure.failure)
+                ) {
+                    throw failure
+                }
+                val expiryTime = listOf(activeVideoUrl, activeAudioUrl)
+                    .mapNotNull(DownloadFailureClassifier::expiryTimestampMs)
+                    .minOrNull()
+                DownloadDiagnosticsStore.recordFailure(
+                    downloadId,
+                    failure.failure,
+                    failure.failedTrackType ?: failedTrack,
+                    when {
+                        expiryTime == null -> "NOT_DECLARED"
+                        expiryTime <= System.currentTimeMillis() -> "EXPIRED_AT_FAILURE"
+                        else -> "FUTURE_AT_FAILURE"
+                    }
+                )
+                DownloadDiagnosticsStore.recordRecovery(downloadId, "REEXTRACTING")
+
+                val refreshedResult = com.example.engine.extractor.multi.YtDlpFallbackEngine.executeWithYtDlp(
+                    targetUrl = activeItem.sourceUrl,
+                    sourceUrl = activeItem.sourceUrl,
+                    cookies = com.example.util.BrowserSessionManager.getCookieMapForDomain(activeItem.sourceUrl),
+                    cookieDomain = ".youtube.com",
+                    processId = "irq-dash-refresh-$downloadId"
+                )
+                val refreshed = refreshedResult.getOrElse {
+                    DownloadDiagnosticsStore.recordRecovery(downloadId, "FAILED")
+                    throw IllegalStateException("DASH link refresh failed (${failure.failure.kind}).", it)
+                }
+                val refreshedVideo = selectMatchingDashVideo(refreshed, activeItem)
+                    ?: throw IllegalStateException(
+                        "No refreshed ${currentItem.quality} video track is available.",
+                        failure
+                    )
+                val refreshedAudio = refreshed.formats.firstOrNull {
+                    it.mediaType == MediaType.AUDIO &&
+                        it.hasAudio &&
+                        it.containerFormat.lowercase() in setOf("m4a", "mp4")
+                } ?: throw IllegalStateException("No compatible refreshed audio track is available.", failure)
+                val refreshedAudioUrl = refreshedVideo.audioStreamUrl ?: refreshedAudio.streamUrl
+                val failedUrl = if (failedTrack == "VIDEO") activeVideoUrl else activeAudioUrl
+                val newFailedUrl = if (failedTrack == "VIDEO") refreshedVideo.streamUrl else refreshedAudioUrl
+                if (newFailedUrl == failedUrl) {
+                    DownloadDiagnosticsStore.recordRecovery(downloadId, "SAME_URL_RETURNED")
+                    throw IllegalStateException(
+                        "Recovery returned the same $failedTrack stream URL; retry stopped.",
+                        failure
+                    )
+                }
+
+                activeVideoUrl = refreshedVideo.streamUrl
+                activeAudioUrl = refreshedAudioUrl
+                activeVideoHeaders = refreshedVideo.requestHeaders
+                activeAudioHeaders = refreshedAudio.requestHeaders
+                val newVideoKey = dashTrackKey(activeVideoUrl, activeItem, "video", refreshedVideo.formatId)
+                val newAudioKey = dashTrackKey(activeAudioUrl, activeItem, "audio", refreshedAudio.formatId)
+                if (failedTrack == "VIDEO" && newVideoKey != activeVideoKey) {
+                    tempVideo.delete()
+                    videoMarker.delete()
+                    videoComplete = false
+                }
+                if (failedTrack == "AUDIO" && newAudioKey != activeAudioKey) {
+                    tempAudio.delete()
+                    audioMarker.delete()
+                    audioComplete = false
+                }
+                activeVideoKey = newVideoKey
+                activeAudioKey = newAudioKey
+                activeItem = activeItem.copy(
+                    downloadUrl = "$activeVideoUrl${MediaMuxerHelper.MUX_SEPARATOR}$activeAudioUrl",
+                    requestHeadersJson = MediaSessionManager.encodeDownloadHeaders(activeVideoHeaders),
+                    errorMessage = null
+                )
+                downloadDao.update(activeItem)
+                try {
+                    downloadTracks()
+                    DownloadDiagnosticsStore.recordRecovery(downloadId, "REFRESHED")
+                } catch (recoveryError: Exception) {
+                    DownloadDiagnosticsStore.recordRecovery(downloadId, "RETRY_FAILED")
+                    throw recoveryError
+                }
+            }
+
+            DownloadDiagnosticsStore.recordMuxing(downloadId, "IN_PROGRESS")
             downloadDao.update(
-                currentItem.copy(
+                activeItem.copy(
                     progressPercent = 96,
                     status = DownloadStatus.DOWNLOADING,
                     downloadSpeed = "Muxing...",
@@ -720,16 +1049,20 @@ class DownloadEngine(
 
             val muxed = MediaMuxerHelper.muxVideoAndAudio(tempVideo, tempAudio, targetFile)
             if (!muxed) {
+                DownloadDiagnosticsStore.recordMuxing(downloadId, "FAILED")
                 throw IllegalStateException("Failed to mux DASH video and audio tracks.")
             }
+            DownloadDiagnosticsStore.recordMuxing(downloadId, "SUCCEEDED")
             if (!MediaMuxerHelper.verifyMediaFilePlayable(targetFile, false)) {
+                DownloadDiagnosticsStore.recordVerification(downloadId, false)
                 targetFile.delete()
                 throw IllegalStateException("Muxed video file failed playability verification.")
             }
+            DownloadDiagnosticsStore.recordVerification(downloadId, true)
 
             val mediaStoreUri = publishToMediaStore(targetFile, safeTitle, currentItem.containerFormat)
             downloadDao.update(
-                currentItem.copy(
+                activeItem.copy(
                     downloadedBytes = targetFile.length(),
                     totalBytes = targetFile.length(),
                     progressPercent = 100,
@@ -741,6 +1074,7 @@ class DownloadEngine(
                     completedAt = System.currentTimeMillis()
                 )
             )
+            downloadComplete = true
             notificationHelper.showCompletedNotification(
                 downloadId = downloadId,
                 title = safeTitle,
@@ -748,9 +1082,41 @@ class DownloadEngine(
                 mediaTypeIsAudio = false
             )
         } finally {
-            if (tempVideo.exists()) tempVideo.delete()
-            if (tempAudio.exists()) tempAudio.delete()
+            if (downloadComplete) {
+                tempVideo.delete()
+                tempAudio.delete()
+                videoMarker.delete()
+                audioMarker.delete()
+            }
             activeJobs.remove(downloadId)
+        }
+    }
+
+    private fun dashTrackKey(
+        streamUrl: String,
+        item: MediaDownload,
+        track: String,
+        fallbackFormatId: String? = null
+    ): String {
+        val itag = Regex("""[?&]itag=(\d+)""").find(streamUrl)?.groupValues?.getOrNull(1)
+        val formatId = itag ?: fallbackFormatId ?: item.selectedFormatId
+            .takeUnless { it.startsWith("yt_savetube_") }
+            ?: "${item.quality}:${item.containerFormat}"
+        return "$track:$formatId"
+    }
+
+    private fun selectMatchingDashVideo(
+        metadata: com.example.data.model.MediaMetadata,
+        item: MediaDownload
+    ): com.example.data.model.MediaFormatOption? {
+        val desiredHeight = Regex("""(\d{3,4})""").find(item.quality)?.groupValues?.get(1)?.toIntOrNull()
+        val videos = metadata.formats.filter {
+            it.mediaType == MediaType.VIDEO && it.hasVideo && !it.hasAudio && !it.isCoverOnly
+        }
+        return videos.firstOrNull {
+            desiredHeight != null &&
+                it.height == desiredHeight &&
+                it.containerFormat.equals(item.containerFormat, true)
         }
     }
 
@@ -758,22 +1124,57 @@ class DownloadEngine(
         urlToFetch: String,
         destFile: File,
         sourceUrl: String,
+        requestHeaders: Map<String, String> = emptyMap(),
+        trackType: String = "UNKNOWN",
         onProgress: suspend (Int) -> Unit
     ) {
+        DownloadFailureClassifier.classifyUrl(urlToFetch)?.let { failure ->
+            throw ClassifiedDownloadException(failure, "Invalid DASH track URL (${failure.kind}).")
+        }
         val existingBytes = if (destFile.exists()) destFile.length() else 0L
         val reqBuilder = Request.Builder()
             .url(urlToFetch)
-            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+            .header(
+                "User-Agent",
+                if (sourceUrl.contains("youtube.com", true) || sourceUrl.contains("youtu.be", true)) {
+                    MediaSessionManager.MOBILE_UA
+                } else {
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+                }
+            )
             .header("Referer", if (sourceUrl.contains("facebook.com", true)) "https://www.facebook.com/" else sourceUrl)
             .header("Accept", "*/*")
+        requestHeaders.forEach { (name, value) -> reqBuilder.header(name, value) }
         if (existingBytes > 0L) {
             reqBuilder.header("Range", "bytes=$existingBytes-")
         }
-        val resp = httpClient.newCall(reqBuilder.build()).execute()
-        if (!resp.isSuccessful && resp.code != 206) {
-            val code = resp.code
+        var resp = httpClient.newCall(reqBuilder.build()).execute()
+        if (resp.code == 416 && existingBytes > 0L) {
             resp.close()
-            throw IllegalStateException("DASH track HTTP $code")
+            if (destFile.exists() && !destFile.delete()) {
+                throw IllegalStateException("Unable to restart the incomplete DASH track.")
+            }
+            resp = httpClient.newCall(reqBuilder.removeHeader("Range").build()).execute()
+        }
+        if (!resp.isSuccessful && resp.code != 206) {
+            val responseHint = buildString {
+                append(resp.message)
+                resp.peekBody(2048L).string().takeIf { it.isNotBlank() }?.let {
+                    append(' ')
+                    append(it)
+                }
+            }
+            val failure = DownloadFailureClassifier.classifyHttp(
+                status = resp.code,
+                mediaUrl = urlToFetch,
+                responseHint = responseHint
+            )
+            resp.close()
+            throw ClassifiedDownloadException(
+                failure,
+                "DASH track failed with HTTP ${failure.httpStatus} (${failure.kind}).",
+                failedTrackType = trackType
+            )
         }
         val isPartial = resp.code == 206
         val body = resp.body ?: throw IllegalStateException("Empty DASH track body")
@@ -809,6 +1210,7 @@ class DownloadEngine(
         val partFile = File("${targetFile.absolutePath}.hls.part")
         var activeItem = currentItem
         var activePlaylistUrl = playlistUrl.substringBefore("#")
+        val requestHeaders = MediaSessionManager.decodeDownloadHeaders(currentItem.requestHeadersJson)
 
         fun buildHlsRequest(urlToFetch: String): Request {
             val builder = Request.Builder()
@@ -831,6 +1233,7 @@ class DownloadEngine(
                     builder.header("Referer", activeItem.sourceUrl)
                 }
             }
+            requestHeaders.forEach { (name, value) -> builder.header(name, value) }
             return builder.build()
         }
 

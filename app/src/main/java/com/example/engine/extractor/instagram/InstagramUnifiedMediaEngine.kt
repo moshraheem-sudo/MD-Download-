@@ -13,6 +13,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -66,6 +67,39 @@ object InstagramUnifiedMediaEngine {
     fun isInstagramUrl(rawUrl: String): Boolean {
         val lower = rawUrl.lowercase()
         return lower.contains("instagram.com") || lower.contains("instagr.am")
+    }
+
+    internal fun selectBestImageCandidateUrl(
+        candidates: JSONArray?,
+        originalWidth: Int = 0,
+        originalHeight: Int = 0
+    ): String? {
+        if (candidates == null) return null
+        val validCandidates = (0 until candidates.length()).mapNotNull { index ->
+            val candidate = candidates.optJSONObject(index) ?: return@mapNotNull null
+            val url = candidate.optString("url").takeIf(::isValidMediaCdnUrl)
+                ?: return@mapNotNull null
+            val width = candidate.optInt("width", 0).coerceAtLeast(0)
+            val height = candidate.optInt("height", 0).coerceAtLeast(0)
+            Triple(url, width, height)
+        }
+        if (validCandidates.isEmpty()) return null
+
+        val originalAspectRatio = if (originalWidth > 0 && originalHeight > 0) {
+            originalWidth.toDouble() / originalHeight
+        } else {
+            null
+        }
+        val aspectMatchedCandidates = originalAspectRatio?.let { ratio ->
+            validCandidates.filter { (_, width, height) ->
+                width > 0 && height > 0 &&
+                    kotlin.math.abs(width.toDouble() / height - ratio) / ratio <= 0.02
+            }
+        }.orEmpty()
+        val candidatesToRank = aspectMatchedCandidates.ifEmpty { validCandidates }
+        return candidatesToRank.maxByOrNull { (_, width, height) ->
+            width.toLong() * height
+        }?.first
     }
 
     fun extractShortcode(url: String): String {
@@ -203,8 +237,14 @@ object InstagramUnifiedMediaEngine {
                         val dur = item.optDouble("video_duration", 0.0).toLong()
                         if (dur > 0) durationSec = dur
 
-                        val coverCandidate = item.optJSONObject("image_versions2")
-                            ?.optJSONArray("candidates")?.optJSONObject(0)?.optString("url")
+                        val itemDimensions = item.optJSONObject("dimensions")
+                        val originalWidth = item.optInt("original_width", itemDimensions?.optInt("width") ?: 0)
+                        val originalHeight = item.optInt("original_height", itemDimensions?.optInt("height") ?: 0)
+                        val coverCandidate = selectBestImageCandidateUrl(
+                            candidates = item.optJSONObject("image_versions2")?.optJSONArray("candidates"),
+                            originalWidth = originalWidth,
+                            originalHeight = originalHeight
+                        )
                         if (!coverCandidate.isNullOrBlank()) thumbUrl = coverCandidate
 
                         // 1a. Carousel (Mixed photos & videos in exact order)
@@ -214,7 +254,18 @@ object InstagramUnifiedMediaEngine {
                                 val slide = carousel.getJSONObject(idx)
                                 val cVids = slide.optJSONArray("video_versions")
                                 val cImgs = slide.optJSONObject("image_versions2")?.optJSONArray("candidates")
-                                val slideImg = cImgs?.optJSONObject(0)?.optString("url").orEmpty()
+                                val slideDimensions = slide.optJSONObject("dimensions")
+                                val slideImg = selectBestImageCandidateUrl(
+                                    candidates = cImgs,
+                                    originalWidth = slide.optInt(
+                                        "original_width",
+                                        slideDimensions?.optInt("width") ?: 0
+                                    ),
+                                    originalHeight = slide.optInt(
+                                        "original_height",
+                                        slideDimensions?.optInt("height") ?: 0
+                                    )
+                                ).orEmpty()
                                 if (thumbUrl.isNullOrBlank() && slideImg.isNotBlank()) thumbUrl = slideImg
 
                                 if (cVids != null && cVids.length() > 0) {
@@ -335,7 +386,11 @@ object InstagramUnifiedMediaEngine {
                             ?: dataObj?.optJSONObject("shortcode_media")
                         if (scMedia != null) {
                             val vUrl = scMedia.optString("video_url")
-                            val dispUrl = scMedia.optString("display_url")
+                            val dispUrl = selectBestImageCandidateUrl(
+                                candidates = scMedia.optJSONObject("image_versions2")?.optJSONArray("candidates"),
+                                originalWidth = scMedia.optInt("original_width"),
+                                originalHeight = scMedia.optInt("original_height")
+                            ) ?: scMedia.optString("display_url")
                             if (dispUrl.isNotBlank()) thumbUrl = dispUrl
                             if (isValidMediaCdnUrl(vUrl)) {
                                 formats.add(

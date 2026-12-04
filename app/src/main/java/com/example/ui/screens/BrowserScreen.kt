@@ -1319,7 +1319,7 @@ fun BrowserScreen(
                                         streamUrl = format.streamUrl, mediaType = format.mediaType,
                                         quality = format.qualityLabel, containerFormat = format.containerFormat,
                                         thumbnailUrl = format.thumbnailUrl, estimatedSizeBytes = format.estimatedSizeBytes,
-                                        audioStreamUrl = pairedAudio)
+                                        audioStreamUrl = pairedAudio, requestHeaders = format.requestHeaders)
                                     showDownloadSheet = false
                                 }) { Text("بدء التنزيل") }
                             }

@@ -47,9 +47,9 @@ class TorrentFeatureTest {
     }
 
     @Test
-    fun testRoomMigration1To2PreservesExistingDownloadsAndAddsTorrentTables() {
+    fun testRoomMigration1To3PreservesDownloadsAndAddsTorrentTablesAndHeaders() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val dbName = "test_migration_1_2.db"
+        val dbName = "test_migration_1_3.db"
         ctx.deleteDatabase(dbName)
 
         // 1. Create a v1 database with an existing download record
@@ -97,9 +97,9 @@ class TorrentFeatureTest {
         )
         helper.writableDatabase.close()
 
-        // 2. Open with Room v2 + MIGRATION_1_2
+        // 2. Open with the latest Room schema and preserve existing download rows
         val roomDb = Room.databaseBuilder(ctx, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabase.MIGRATION_1_2)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
 
@@ -107,6 +107,8 @@ class TorrentFeatureTest {
             val downloads = roomDb.downloadDao().getAllDownloads().first()
             assertEquals(1, downloads.size)
             assertEquals("Existing Video", downloads.first().title)
+            assertEquals("", downloads.first().requestHeadersJson)
+            assertEquals("", downloads.first().selectedFormatId)
 
             val repo = TorrentRepository(roomDb.torrentDao())
             repo.upsertTorrent(
