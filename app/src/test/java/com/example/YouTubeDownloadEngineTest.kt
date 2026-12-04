@@ -178,6 +178,12 @@ class YouTubeDownloadEngineTest {
                 "https://youtu.be/GF39z8PEKdI?t=12"
             )
         )
+        assertEquals(
+            "https://www.youtube.com/watch?v=GF39z8PEKdI",
+            YtDlpFallbackEngine.canonicalYouTubeWatchUrl(
+                "https://youtu.be/GF39z8PEKdI?si=share-tracking-token"
+            )
+        )
     }
 
     @Test
