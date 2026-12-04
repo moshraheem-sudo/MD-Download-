@@ -73,6 +73,13 @@ class YouTubeDownloadEngineTest {
                 currentUrl
             ).kind
         )
+        assertEquals(
+            DownloadFailureKind.ACCESS_DENIED,
+            DownloadFailureClassifier.classify(
+                IllegalStateException("ERROR: unable to download video data: HTTP Error 403: Forbidden"),
+                "https://www.youtube.com/watch?v=abcdefghijk"
+            ).kind
+        )
     }
 
     @Test

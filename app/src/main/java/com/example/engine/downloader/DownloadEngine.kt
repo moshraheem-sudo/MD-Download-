@@ -642,7 +642,7 @@ class DownloadEngine(
             )
             val failure = com.example.engine.extractor.multi.SmartRecoveryEngine.classifyDownloadFailure(
                 error = e,
-                mediaUrl = currentItem.downloadUrl
+                mediaUrl = if (selectedEngine == DownloadEngineKind.YT_DLP) currentItem.sourceUrl else currentItem.downloadUrl
             )
             val expiryTime = currentItem.downloadUrl
                 .split(MediaMuxerHelper.MUX_SEPARATOR)

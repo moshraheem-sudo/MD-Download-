@@ -137,6 +137,7 @@ object YtDlpDownloadEngine {
             throw IllegalStateException("yt-dlp runtime is not initialized (${YtDlpFallbackEngine.getStatusSummary()}).")
         }
         val sourceUrl = YtDlpFallbackEngine.canonicalYouTubeWatchUrl(item.sourceUrl)
+        val quickJs = File(context.applicationInfo.nativeLibraryDir, "libqjs.so")
         val requiresFfmpeg = item.mediaType == MediaType.AUDIO ||
             item.downloadUrl.contains(MediaMuxerHelper.MUX_SEPARATOR) ||
             item.containerFormat.equals("mp4", true)
@@ -161,6 +162,7 @@ object YtDlpDownloadEngine {
                 addOption("--no-playlist")
                 addOption("--no-warnings")
                 addOption("--remote-components", "ejs:github")
+                if (quickJs.canExecute()) addOption("--js-runtimes", "quickjs:${quickJs.absolutePath}")
                 addOption("--socket-timeout", "12")
                 addOption("--retries", "1")
                 cookieFile?.let { addOption("--cookies", it.absolutePath) }
@@ -188,6 +190,7 @@ object YtDlpDownloadEngine {
                 addOption("--retries", "2")
                 addOption("--fragment-retries", "2")
                 addOption("--remote-components", "ejs:github")
+                if (quickJs.canExecute()) addOption("--js-runtimes", "quickjs:${quickJs.absolutePath}")
                 if (selectedFormats.audioFormatId != null &&
                     item.mediaType == MediaType.VIDEO &&
                     item.containerFormat.equals("mp4", true)
@@ -263,7 +266,7 @@ object YtDlpDownloadEngine {
     ): YoutubeDLResponse = suspendCancellableCoroutine { continuation ->
         val task = executor.submit {
             try {
-                val response = YoutubeDL.getInstance().execute(request, processId, true, onProgress)
+                val response = YoutubeDL.getInstance().execute(request, processId, false, onProgress)
                 if (continuation.isActive) continuation.resume(response)
             } catch (error: Throwable) {
                 if (continuation.isActive) continuation.resumeWithException(error)
