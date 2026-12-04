@@ -41,6 +41,14 @@ class BrowserMediaSessionFixTest {
         Store.recordCandidate(candidate("https://cdn.example.org/other.mp4", "two"))
         assertEquals(2, Store.media.value.distinctBy { Store.contentKey(it) }.size)
     }
+    @Test fun redirectedPageFormatsStayVisibleForObservedNavigation() {
+        val observedPage = "https://m.youtube.com/watch?v=BaW_jenozKc"
+        val token = Store.beginPage(observedPage)
+        val format = candidate().copy(pageUrl = observedPage, navigationId = token)
+        assertTrue(Store.recordCandidate(format))
+        assertEquals(listOf(format), Store.visibleForNavigation(Store.media.value, token))
+        assertTrue(Store.visibleForNavigation(Store.media.value, token - 1).isEmpty())
+    }
     @Test fun navigationAndSameUrlReloadRejectLateResults() {
         Store.beginPage(page)
         val old = candidate()

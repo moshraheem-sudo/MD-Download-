@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
  */
 object YtDlpFallbackEngine {
 
-    const val ENGINE_VERSION = "2026.12-youtubedl-android-0.18.1"
+    const val ENGINE_VERSION = "2026.11.23 (bundled yt-dlp)"
 
     @Volatile
     private var appContext: Context? = null
@@ -61,7 +61,7 @@ object YtDlpFallbackEngine {
                 val ver = runCatching { YoutubeDL.getInstance().version(context.applicationContext) }
                     .getOrNull()
                     ?.takeIf { it.isNotBlank() }
-                runtimeVersion = ver ?: "youtubedl-android-0.18.1"
+                runtimeVersion = ver ?: ENGINE_VERSION
                 initStatus = "INITIALIZED (${Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"})"
                 lastInitError = null
                 runCatching {

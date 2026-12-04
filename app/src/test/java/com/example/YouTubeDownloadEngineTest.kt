@@ -73,6 +73,13 @@ class YouTubeDownloadEngineTest {
                 currentUrl
             ).kind
         )
+        assertEquals(
+            DownloadFailureKind.ACCESS_DENIED,
+            DownloadFailureClassifier.classify(
+                IllegalStateException("ERROR: unable to download video data: HTTP Error 403: Forbidden"),
+                "https://www.youtube.com/watch?v=abcdefghijk"
+            ).kind
+        )
     }
 
     @Test
@@ -169,6 +176,12 @@ class YouTubeDownloadEngineTest {
             "https://www.youtube.com/watch?v=GF39z8PEKdI",
             YtDlpFallbackEngine.canonicalYouTubeWatchUrl(
                 "https://youtu.be/GF39z8PEKdI?t=12"
+            )
+        )
+        assertEquals(
+            "https://www.youtube.com/watch?v=GF39z8PEKdI",
+            YtDlpFallbackEngine.canonicalYouTubeWatchUrl(
+                "https://youtu.be/GF39z8PEKdI?si=share-tracking-token"
             )
         )
     }
