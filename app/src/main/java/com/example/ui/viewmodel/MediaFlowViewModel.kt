@@ -519,7 +519,10 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
         thumbnailUrl: String? = null,
         estimatedSizeBytes: Long = 15_000_000L,
         audioStreamUrl: String? = null,
-        requestHeaders: Map<String, String> = emptyMap()
+        requestHeaders: Map<String, String> = emptyMap(),
+        selectedFormatId: String = "",
+        extractionEngine: String = "",
+        selectedProtocol: String = ""
     ) {
         viewModelScope.launch {
             val downloadItem = MediaDownload(
@@ -534,7 +537,10 @@ class MediaFlowViewModel(application: Application) : AndroidViewModel(applicatio
                 downloadedBytes = 0L,
                 progressPercent = 0,
                 status = DownloadStatus.QUEUED,
-                requestHeadersJson = MediaSessionManager.encodeDownloadHeaders(requestHeaders)
+                requestHeadersJson = MediaSessionManager.encodeDownloadHeaders(requestHeaders),
+                selectedFormatId = selectedFormatId,
+                extractionEngine = extractionEngine,
+                selectedProtocol = selectedProtocol
             )
 
             val newId = repository.insert(downloadItem)

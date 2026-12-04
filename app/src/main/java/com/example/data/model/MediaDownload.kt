@@ -61,7 +61,9 @@ data class MediaFormatOption(
     val videoCodec: String? = null,
     val audioCodec: String? = null,
     val width: Int = 0,
-    val height: Int = 0
+    val height: Int = 0,
+    val frameRate: Double = 0.0,
+    val audioBitrateKbps: Double = 0.0
 )
 
 data class MediaMetadata(

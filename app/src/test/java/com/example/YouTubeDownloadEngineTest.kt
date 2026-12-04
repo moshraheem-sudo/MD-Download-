@@ -29,10 +29,27 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.IOException
+import java.io.File
+import java.nio.file.Files
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class YouTubeDownloadEngineTest {
+
+    @Test
+    fun ytDlpRequiresReportedFinalPathAndRejectsOtherFiles() {
+        val dir = Files.createTempDirectory("irq-ytdlp-output").toFile()
+        try {
+            val completed = File(dir, ".irq-ytdlp-42.webm").apply { writeBytes(ByteArray(1024)) }
+            val stale = File(dir, ".irq-ytdlp-42.mp4").apply { writeBytes(ByteArray(1024)) }
+            assertEquals(completed.canonicalFile, YtDlpDownloadEngine.resolveCompletedOutput(
+                "[download] finished\nIRQ_FINAL_PATH:${completed.absolutePath}\n", dir, 42L
+            ))
+            assertTrue(runCatching { YtDlpDownloadEngine.resolveCompletedOutput("[download] finished", dir, 42L) }.isFailure)
+            assertTrue(runCatching { YtDlpDownloadEngine.resolveCompletedOutput("IRQ_FINAL_PATH:${stale.absolutePath}.part", dir, 42L) }.isFailure)
+            assertTrue(runCatching { YtDlpDownloadEngine.resolveCompletedOutput("IRQ_FINAL_PATH:${File(dir.parentFile, "outside.webm").absolutePath}", dir, 42L) }.isFailure)
+        } finally { dir.deleteRecursively() }
+    }
 
     @Test
     fun http403IsAccessDeniedUnlessExpiryOrContextMismatchIsExplicit() {
